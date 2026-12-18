@@ -22,10 +22,7 @@ Way 2: run on your machine
 Go 1.25.7 or newer
   https://go.dev/dl/
 
-  go run ./cmd/server
-  open http://localhost:8080
-
-PostgreSQL 16 or newer
+PostgreSQL 16 or newer (required)
   Easiest: `docker compose up -d db` starts one for you.
   Your own install works too; the schema uses the citext and btree_gist
   extensions, which ship with standard PostgreSQL.
@@ -36,7 +33,6 @@ PostgreSQL 16 or newer
   go run ./cmd/server
   open http://localhost:8080
 
-  Without DATABASE_URL the server runs, but keeps bookings in memory only.
 
 Optional
   Git                  to clone the repository
@@ -48,6 +44,8 @@ Downloaded automatically from go.mod; listed here so you know what they are for.
 
   github.com/jackc/pgx/v5        v5.13.0   PostgreSQL driver and connection pool
   github.com/pressly/goose/v3    v3.27.0   schema migrations
+  golang.org/x/crypto            v0.55.0   argon2id password hashing
 
-Both are pinned to versions that still support Go 1.25; newer goose needs Go 1.26.
+All three are pinned to the newest versions that still support Go 1.25;
+the next releases need Go 1.26.
 Keep this list in step with go.mod.

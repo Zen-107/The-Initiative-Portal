@@ -8,23 +8,31 @@ I am building this project to learn Go in depth, so the whole stack is Go:
 the HTTP server, the booking logic, and the web pages (rendered by Go
 templates with htmx).
 
-> **Status: early.** Bookings are stored in PostgreSQL; accounts, payments
-> and the real web pages are next. The plan is in [docs/roadmap.md](docs/roadmap.md).
+> **Status: early.** Bookings and accounts are stored in PostgreSQL;
+> payments and the real web pages are next. The plan is in
+> [docs/roadmap.md](docs/roadmap.md).
 
 ## What works today
 
-- `GET  /api/tables/{id}/bookings` lists bookings for one table.
-- `POST /api/tables/{id}/bookings` books a table for a time range and
-  answers `409 Conflict` if that table is already taken for any part of it.
-  It prices the booking and holds the table for 15 minutes while the deposit
-  (20%) is pending.
+| Method and path | Who | What it does |
+|---|---|---|
+| `POST /api/auth/register` | anyone | create a customer account and log in |
+| `POST /api/auth/login` | anyone | log in; 5 wrong passwords per email and address lock it for 15 minutes |
+| `POST /api/auth/logout` | anyone | end the session |
+| `GET  /api/auth/me` | logged in | the current account |
+| `GET  /api/tables/{id}/bookings` | anyone | when the table is taken; staff also see who booked it |
+| `POST /api/tables/{id}/bookings` | logged in | book a table; staff may add `name` to book for a walk-in |
+| `GET  /api/bookings/mine` | logged in | my bookings, latest first |
 
-  ```json
-  {"name": "Ploy", "partySize": 4, "start": "2026-12-20T18:00:00+07:00", "end": "2026-12-20T21:00:00+07:00"}
-  ```
-- Schema migrations and sample data (`cmd/migrate`).
-- A load tool, `cmd/rush`, that fires many identical booking requests at
-  the same instant to prove no table is ever double-booked.
+A booking request looks like this. It is priced when it is made and holds
+the table for 15 minutes while the deposit (20%) is pending.
+
+```json
+{"partySize": 4, "start": "2026-12-20T18:00:00+07:00", "end": "2026-12-20T21:00:00+07:00"}
+```
+
+Also: schema migrations and sample data (`cmd/migrate`), and a load tool
+(`cmd/rush`) that fires hundreds of identical bookings at the same instant.
 
 ## The interesting part: no double booking under concurrency
 
@@ -33,33 +41,22 @@ If the server checks "is it free?" and then saves as two separate steps,
 both requests can pass the check before either saves, and the table is
 booked twice.
 
-[`internal/booking`](internal/booking/booking.go) keeps both versions side
-by side so the bug can be seen and compared:
+[`internal/booking`](internal/booking/booking.go) keeps three versions side
+by side so the bug and the fixes can be compared:
 
-| Store | How it works | Result with 300 requests at once over HTTP |
+| Store | How it works | 100 bookings for one table at once |
 |---|---|---|
-| `NaiveStore` | check, then save, each under its own lock | 4 to 7 accepted in my runs (bug) |
-| `SafeStore` | check and save under one lock | exactly 1 accepted |
-| `PostgresStore` | no Go lock; an `EXCLUDE` constraint in the database | exactly 1 accepted |
+| `NaiveStore` | check, then save, each under its own lock | more than 1 accepted (the bug) |
+| `SafeStore` | check and save under one Go mutex | exactly 1 accepted, but only within one process |
+| `PostgresStore` | no Go lock; an `EXCLUDE` constraint in the database | exactly 1 accepted, with any number of processes |
 
-Try it yourself:
+See it in the tests:
 
 ```bash
-# terminal 1: start the server with the buggy store
-BOOKING_STORE=naive go run ./cmd/server
-
-# terminal 2: 300 people book table 1 for the same evening
-go run ./cmd/rush -n 300
+go test -v -run 'Naive|Safe' ./internal/booking
 ```
 
-Run the server again without `BOOKING_STORE=naive` and only one request
-gets `201 Created`; the other 299 get `409 Conflict`.
-
-The unit tests in `internal/booking` show the same thing without HTTP, so
-they do not depend on how fast the network is.
-
-A mutex only protects one server process, so the store the shop really
-runs on, `PostgresStore`, leaves the rule to PostgreSQL:
+The server runs on `PostgresStore`, which leaves the rule to PostgreSQL:
 
 ```sql
 CONSTRAINT bookings_no_overlap EXCLUDE USING gist (
@@ -69,16 +66,50 @@ CONSTRAINT bookings_no_overlap EXCLUDE USING gist (
 ```
 
 Whichever insert commits first wins; every other one fails with error
-`23P01`, which the API returns as `409 Conflict`. This holds with any
-number of server processes. With `docker compose up` running, the same
-`go run ./cmd/rush -n 300` gives 1 accepted and 299 conflicts.
-More on the design in [docs/database.md](docs/database.md).
+`23P01`, which the API returns as `409 Conflict`. Against the running
+server:
+
+```bash
+go run ./cmd/rush -n 300 -table 3
+# 300 requests in 502ms
+#   201 accepted : 1
+#   409 conflict : 299
+```
+
+`rush` signs up a throwaway account first, because booking needs a login.
+If a table already has a booking that evening, all 300 get `409`; pick
+another table with `-table`. More on the design in
+[docs/database.md](docs/database.md).
+
+## Accounts and security
+
+- Passwords are hashed with **argon2id** (OWASP settings); the settings are
+  stored with each hash so they can be raised later.
+- Logging in sets an **HttpOnly, SameSite=Lax session cookie**. The
+  database keeps only a SHA-256 hash of the session token, so a leaked
+  database cannot be used to log in. Logging out revokes the session.
+- A wrong email and a wrong password get the same answer and take the same
+  time, so the login form does not reveal who has an account.
+- Go 1.25's `http.CrossOriginProtection` refuses POSTs that a browser sends
+  from another website.
+- Roles: `customer`, `staff`, `admin`. Sign-up always creates a customer.
+
+### Development accounts
+
+`go run ./cmd/migrate seed` (and `docker compose up`) creates these. The
+passwords are public, so never seed a real shop's database.
+
+| Email | Password | Role |
+|---|---|---|
+| admin@portal.test | admin-dev-pass | admin |
+| staff@portal.test | staff-dev-pass | staff |
+| customer@portal.test | customer-dev-pass | customer |
 
 ## Run it
 
 What you need to install is listed in [requirements.txt](requirements.txt).
 
-With Docker (starts PostgreSQL, applies migrations, loads sample tables,
+With Docker (starts PostgreSQL, applies migrations, loads sample data,
 then starts the server):
 
 ```bash
@@ -95,18 +126,23 @@ go run ./cmd/migrate seed
 go run ./cmd/server
 ```
 
-Without `DATABASE_URL` the server still starts, but keeps bookings in memory.
-
 Then open http://localhost:8080.
 
-Run the tests:
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string (required) |
+| `PORT` | port to listen on, default 8080 |
+| `COOKIE_SECURE` | `true` to send the session cookie over HTTPS only; leave unset on localhost |
+
+## Tests
 
 ```bash
 go test ./...
 ```
 
-The PostgreSQL tests are skipped unless `TEST_DATABASE_URL` is set. They
-**wipe that database**, so give them a throwaway one:
+Tests that need PostgreSQL are skipped unless `TEST_DATABASE_URL` is set.
+Each such test creates its own database named `test_<random>` on that
+server and drops it afterwards, so packages can run in parallel:
 
 ```bash
 docker run -d --rm --name portal-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:16-alpine
@@ -120,15 +156,18 @@ needs a C compiler such as MinGW; on Linux and macOS it works as is.
 ## Project layout
 
 ```
-cmd/server/         HTTP server
-cmd/migrate/        apply migrations and load sample data
-cmd/rush/           concurrent booking load tool
-internal/booking/   booking rules, in-memory stores and PostgresStore
-internal/database/  connection pool, goose migrations, seeding
-db/migrations/      SQL schema, one numbered file per change
-db/seed/            sample data for development
-web/                static page (to be replaced by Go templates + htmx)
-docs/               database design and roadmap
+cmd/server/                HTTP server
+cmd/migrate/               apply migrations and load sample data
+cmd/rush/                  concurrent booking load tool
+internal/httpapi/          routes, cookies, permissions, JSON
+internal/auth/             accounts, password hashing, sessions, login limit
+internal/booking/          booking rules, in-memory stores and PostgresStore
+internal/database/         connection pool, goose migrations, seeding
+internal/database/dbtest/  a fresh database for each test
+db/migrations/             SQL schema, one numbered file per change
+db/seed/                   sample data for development
+web/                       static page (to be replaced by Go templates + htmx)
+docs/                      database design and roadmap
 ```
 
 ## License
