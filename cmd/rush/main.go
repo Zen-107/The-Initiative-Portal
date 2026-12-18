@@ -20,7 +20,7 @@ func main() {
 	flag.Parse()
 
 	url := fmt.Sprintf("%s/api/tables/%d/bookings", *base, *table)
-	body := `{"name":"player-%d","start":"2026-12-20T18:00:00+07:00","end":"2026-12-20T21:00:00+07:00"}`
+	body := `{"name":"player-%d","partySize":2,"start":"2026-12-20T18:00:00+07:00","end":"2026-12-20T21:00:00+07:00"}`
 
 	var mu sync.Mutex
 	counts := map[int]int{}

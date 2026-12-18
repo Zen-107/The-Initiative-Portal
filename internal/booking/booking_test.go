@@ -1,6 +1,7 @@
 package booking
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -13,7 +14,10 @@ var evening = time.Date(2026, 12, 20, 18, 0, 0, 0, time.Local)
 
 // rush starts n goroutines that all try to book the same table for the same
 // time, releases them at the same instant, and returns how many succeeded.
-func rush(s Store, n int) int64 {
+func rush(s Store, n int) int64 { return rushTable(s, 1, n) }
+
+// rushTable is rush for any table id.
+func rushTable(s Store, table, n int) int64 {
 	var ok int64
 	var ready, done sync.WaitGroup
 	start := make(chan struct{})
@@ -25,7 +29,7 @@ func rush(s Store, n int) int64 {
 			defer done.Done()
 			ready.Done()
 			<-start // wait here until every goroutine is lined up
-			_, err := s.Book(1, fmt.Sprintf("player-%d", i), evening, evening.Add(3*time.Hour))
+			_, err := s.Book(context.Background(), Request{TableID: table, Name: fmt.Sprintf("player-%d", i), PartySize: 2, Start: evening, End: evening.Add(3 * time.Hour)})
 			if err == nil {
 				atomic.AddInt64(&ok, 1)
 			}
@@ -56,7 +60,8 @@ func TestSafeStoreBooksOnce(t *testing.T) {
 	if got != 1 {
 		t.Fatalf("expected exactly 1 booking, got %d", got)
 	}
-	if n := len(s.List(1)); n != 1 {
+	list, _ := s.List(context.Background(), 1)
+	if n := len(list); n != 1 {
 		t.Fatalf("expected 1 stored booking, got %d", n)
 	}
 }
@@ -82,7 +87,7 @@ func TestSafeStoreRules(t *testing.T) {
 
 	s := NewSafeStore()
 	for _, c := range cases {
-		_, err := s.Book(c.table, "x", c.start, c.end)
+		_, err := s.Book(context.Background(), Request{TableID: c.table, Name: "x", PartySize: 2, Start: c.start, End: c.end})
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
 		}
@@ -98,7 +103,7 @@ func BenchmarkSafeStoreContended(b *testing.B) {
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
 			i := atomic.AddInt64(&n, 1)
-			s.Book(int(i%20), "bench", evening, evening.Add(3*time.Hour))
+			s.Book(context.Background(), Request{TableID: int(i % 20), Name: "bench", PartySize: 2, Start: evening, End: evening.Add(3 * time.Hour)})
 		}
 	})
 }

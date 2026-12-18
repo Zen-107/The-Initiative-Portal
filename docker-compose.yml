@@ -1,4 +1,31 @@
+# Local development only: the database password below is not a secret.
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: portal
+      POSTGRES_DB: portal
+    ports:
+      - "127.0.0.1:5432:5432"   # reachable from this machine only, for go run and psql
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal -d portal"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # Runs once: apply migrations, load sample data, then exit.
+  migrate:
+    build: .
+    command: ["sh", "-c", "./migrate up && ./migrate seed"]
+    environment:
+      DATABASE_URL: postgres://portal:portal@db:5432/portal?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
   web:
     build: .
     ports:
@@ -6,5 +33,12 @@ services:
     volumes:
       - ./web:/app/web
     environment:
-      - PORT=8080
-    restart: always
+      PORT: "8080"
+      DATABASE_URL: postgres://portal:portal@db:5432/portal?sslmode=disable
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  pgdata:

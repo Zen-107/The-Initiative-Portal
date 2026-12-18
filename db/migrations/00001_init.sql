@@ -1,4 +1,7 @@
--- The Initiative Portal: database schema (PostgreSQL 16+)
+-- The Initiative Portal: first schema (PostgreSQL 16+)
+--
+-- Never edit this file after it has been applied anywhere; add a new
+-- numbered migration instead.
 --
 -- Conventions
 --   * Money is stored as integer satang (1 baht = 100 satang), never as float.
@@ -6,6 +9,7 @@
 --   * A booking's time is one tstzrange column, so the database itself can
 --     refuse two overlapping bookings on the same table (see bookings_no_overlap).
 
+-- +goose Up
 CREATE EXTENSION IF NOT EXISTS citext;      -- case-insensitive email
 CREATE EXTENSION IF NOT EXISTS btree_gist;  -- lets "table_id WITH =" sit in a GiST exclusion constraint
 
@@ -102,7 +106,8 @@ CREATE TABLE closures (
 
 CREATE TABLE bookings (
     id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id          bigint         NOT NULL REFERENCES users(id),
+    user_id          bigint         REFERENCES users(id),   -- NULL when staff book for a walk-in or phone customer
+    guest_name       text,                                   -- name to call out at the counter when there is no account
     table_id         int            NOT NULL REFERENCES game_tables(id),
     party_size       smallint       NOT NULL CHECK (party_size >= 1),
     period           tstzrange      NOT NULL,       -- [start, end): ending at 18:00 does not clash with starting at 18:00
@@ -118,6 +123,7 @@ CREATE TABLE bookings (
 
     CHECK (NOT isempty(period) AND lower(period) IS NOT NULL AND upper(period) IS NOT NULL),
     CHECK (deposit_amount <= total_amount),
+    CHECK (user_id IS NOT NULL OR guest_name IS NOT NULL),
 
     -- The rule that matters most: one table cannot hold two live bookings
     -- whose times overlap. This replaces SafeStore's mutex once data lives
@@ -202,3 +208,10 @@ CREATE TABLE audit_logs (
     created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX audit_logs_entity_idx ON audit_logs (entity, entity_id);
+
+-- +goose Down
+DROP TABLE IF EXISTS audit_logs, booking_games, games, payment_events, payments,
+    bookings, closures, opening_hours, game_tables, zones, sessions, users;
+DROP TYPE IF EXISTS payment_status, payment_method, payment_kind, booking_status, user_role;
+DROP EXTENSION IF EXISTS btree_gist;
+DROP EXTENSION IF EXISTS citext;

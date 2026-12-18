@@ -8,9 +8,14 @@
 //     requests can both pass the check before either one saves.
 //   - SafeStore holds one lock across the check and the save, so only one
 //     request at a time can claim a table.
+//
+// Both keep data in memory. PostgresStore (postgres.go) is the one the shop
+// runs on: the database itself refuses overlapping bookings, so the rule
+// holds no matter how many server processes are running.
 package booking
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -22,12 +27,49 @@ var ErrConflict = errors.New("table already booked for that time")
 // ErrInvalidTime means the booking ends before (or when) it starts.
 var ErrInvalidTime = errors.New("booking must end after it starts")
 
+// ErrPartySize means the number of people is below 1 or does not fit the table.
+var ErrPartySize = errors.New("party size does not fit this table")
+
+// ErrTableNotFound means there is no active table with that id.
+var ErrTableNotFound = errors.New("table not found")
+
+// Request is what a customer asks for.
+type Request struct {
+	TableID   int
+	Name      string // guest name for now; becomes the logged-in user later
+	PartySize int
+	Start     time.Time
+	End       time.Time
+}
+
+// check holds the rules every store applies before touching its storage.
+func (r Request) check() error {
+	if !r.End.After(r.Start) {
+		return ErrInvalidTime
+	}
+	if r.PartySize < 1 {
+		return ErrPartySize
+	}
+	return nil
+}
+
+// Booking statuses, the same values as the booking_status enum in Postgres.
+const (
+	StatusPendingPayment = "pending_payment"
+	StatusConfirmed      = "confirmed"
+)
+
 type Booking struct {
-	ID      int       `json:"id"`
-	TableID int       `json:"tableId"`
-	Name    string    `json:"name"`
-	Start   time.Time `json:"start"`
-	End     time.Time `json:"end"`
+	ID        int64     `json:"id"`
+	TableID   int       `json:"tableId"`
+	Name      string    `json:"name"`
+	PartySize int       `json:"partySize"`
+	Start     time.Time `json:"start"`
+	End       time.Time `json:"end"`
+	Status    string    `json:"status"`
+	// Money in satang (100 satang = 1 baht). The in-memory stores leave these at 0.
+	TotalAmount   int64 `json:"totalAmount"`
+	DepositAmount int64 `json:"depositAmount"`
 }
 
 // Overlaps reports whether two time ranges share any moment.
@@ -36,15 +78,17 @@ func Overlaps(aStart, aEnd, bStart, bEnd time.Time) bool {
 	return aStart.Before(bEnd) && bStart.Before(aEnd)
 }
 
+// Store saves bookings. The context lets a store give up when the HTTP
+// request that started the work is cancelled or times out.
 type Store interface {
-	Book(tableID int, name string, start, end time.Time) (Booking, error)
-	List(tableID int) []Booking
+	Book(ctx context.Context, req Request) (Booking, error)
+	List(ctx context.Context, tableID int) ([]Booking, error)
 }
 
 // records is the shared storage both stores use. It is not safe for
 // concurrent use; the stores decide how to lock around it.
 type records struct {
-	nextID  int
+	nextID  int64
 	byTable map[int][]Booking
 }
 
@@ -61,10 +105,18 @@ func (r *records) isFree(tableID int, start, end time.Time) bool {
 	return true
 }
 
-func (r *records) save(tableID int, name string, start, end time.Time) Booking {
-	b := Booking{ID: r.nextID, TableID: tableID, Name: name, Start: start, End: end}
+func (r *records) save(req Request) Booking {
+	b := Booking{
+		ID:        r.nextID,
+		TableID:   req.TableID,
+		Name:      req.Name,
+		PartySize: req.PartySize,
+		Start:     req.Start,
+		End:       req.End,
+		Status:    StatusConfirmed, // no payments in memory, so skip straight to confirmed
+	}
 	r.nextID++
-	r.byTable[tableID] = append(r.byTable[tableID], b)
+	r.byTable[req.TableID] = append(r.byTable[req.TableID], b)
 	return b
 }
 
@@ -85,13 +137,13 @@ func NewNaiveStore() *NaiveStore {
 	return &NaiveStore{r: newRecords(), Gap: time.Millisecond}
 }
 
-func (s *NaiveStore) Book(tableID int, name string, start, end time.Time) (Booking, error) {
-	if !end.After(start) {
-		return Booking{}, ErrInvalidTime
+func (s *NaiveStore) Book(_ context.Context, req Request) (Booking, error) {
+	if err := req.check(); err != nil {
+		return Booking{}, err
 	}
 
 	s.mu.Lock()
-	free := s.r.isFree(tableID, start, end)
+	free := s.r.isFree(req.TableID, req.Start, req.End)
 	s.mu.Unlock()
 
 	if !free {
@@ -102,13 +154,13 @@ func (s *NaiveStore) Book(tableID int, name string, start, end time.Time) (Booki
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.r.save(tableID, name, start, end), nil
+	return s.r.save(req), nil
 }
 
-func (s *NaiveStore) List(tableID int) []Booking {
+func (s *NaiveStore) List(_ context.Context, tableID int) ([]Booking, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.r.list(tableID)
+	return s.r.list(tableID), nil
 }
 
 // SafeStore is the fix: the check and the save happen under one lock.
@@ -121,22 +173,22 @@ func NewSafeStore() *SafeStore {
 	return &SafeStore{r: newRecords()}
 }
 
-func (s *SafeStore) Book(tableID int, name string, start, end time.Time) (Booking, error) {
-	if !end.After(start) {
-		return Booking{}, ErrInvalidTime
+func (s *SafeStore) Book(_ context.Context, req Request) (Booking, error) {
+	if err := req.check(); err != nil {
+		return Booking{}, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !s.r.isFree(tableID, start, end) {
+	if !s.r.isFree(req.TableID, req.Start, req.End) {
 		return Booking{}, ErrConflict
 	}
-	return s.r.save(tableID, name, start, end), nil
+	return s.r.save(req), nil
 }
 
-func (s *SafeStore) List(tableID int) []Booking {
+func (s *SafeStore) List(_ context.Context, tableID int) ([]Booking, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.r.list(tableID)
+	return s.r.list(tableID), nil
 }
