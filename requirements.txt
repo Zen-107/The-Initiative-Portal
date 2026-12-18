@@ -33,6 +33,10 @@ PostgreSQL 16 or newer (required)
   go run ./cmd/server
   open http://localhost:8080
 
+  Emails (sign-up codes) are printed to the server log unless SMTP_ADDR is
+  set. `docker compose up -d mailpit` gives you a fake inbox: set
+  SMTP_ADDR=localhost:1025 and read mail at http://localhost:8025.
+
 
 Optional
   Git                  to clone the repository
