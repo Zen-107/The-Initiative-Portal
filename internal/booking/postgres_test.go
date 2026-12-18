@@ -72,6 +72,64 @@ func TestPostgresStoreBooksOnce(t *testing.T) {
 	}
 }
 
+// Every loser of a rush must get ErrConflict (409), not a database error
+// (500). Before Book locked the table's row this failed with "deadlock
+// detected": concurrent inserts into an exclusion constraint each wait for
+// the other's uncommitted row, so two of them can wait on each other forever
+// until Postgres kills one. It runs several rounds with a big pool so many
+// inserts really overlap, because the deadlock depends on timing.
+func TestPostgresStoreRushOnlyConflicts(t *testing.T) {
+	_, small := testStore(t)
+	ctx := context.Background()
+
+	cfg := small.Config().Copy()
+	cfg.MaxConns = 40
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s := NewPostgresStore(pool)
+	a1 := tableID(t, pool, "A1")
+
+	// Like cmd/rush: every request comes from one account.
+	var userID int64
+	if err := pool.QueryRow(ctx, `SELECT id FROM users WHERE email = 'customer@portal.test'`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+
+	const rounds, n = 10, 200
+	for round := 0; round < rounds; round++ {
+		day := evening.AddDate(0, 0, round)
+		errs := make(chan error, n)
+		start := make(chan struct{})
+		for i := 0; i < n; i++ {
+			go func() {
+				<-start
+				_, err := s.Book(ctx, Request{TableID: a1, UserID: userID, Name: "x", PartySize: 2, Start: day, End: day.Add(3 * time.Hour)})
+				errs <- err
+			}()
+		}
+		close(start)
+
+		var ok, conflict int
+		others := map[string]int{}
+		for i := 0; i < n; i++ {
+			switch err := <-errs; {
+			case err == nil:
+				ok++
+			case errors.Is(err, ErrConflict):
+				conflict++
+			default:
+				others[err.Error()]++
+			}
+		}
+		if ok != 1 || conflict != n-1 {
+			t.Fatalf("round %d: got %d booked, %d conflicts, other errors %v; want 1 and %d", round+1, ok, conflict, others, n-1)
+		}
+	}
+}
+
 func TestPostgresStoreRules(t *testing.T) {
 	s, pool := testStore(t)
 	a1 := tableID(t, pool, "A1") // seats 2 to 4

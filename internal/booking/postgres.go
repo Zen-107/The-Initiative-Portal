@@ -33,11 +33,19 @@ func Price(perPersonHour int64, partySize int, start, end time.Time) (total, dep
 
 // PostgresStore keeps bookings in PostgreSQL.
 //
-// It never locks anything itself. Two requests for the same table and time
-// can both read the table and both try to insert; the exclusion constraint
-// bookings_no_overlap lets exactly one insert succeed and fails the other
-// with error 23P01, which becomes ErrConflict. That holds across any number
-// of server processes, which a Go mutex cannot promise.
+// Two rules work together:
+//
+//   - The exclusion constraint bookings_no_overlap is what guarantees no
+//     double booking. An overlapping insert fails with error 23P01, which
+//     becomes ErrConflict. It holds across any number of server processes,
+//     which a Go mutex cannot promise.
+//   - Book also locks the table's row in game_tables for the length of its
+//     transaction, so bookings for the same table go one at a time. Without
+//     this, many inserts at once each wait for the others' uncommitted rows
+//     inside the constraint check, and two of them can wait on each other
+//     forever; Postgres then kills one with "deadlock detected" (40P01) and
+//     the customer sees a 500 instead of a 409. Bookings for different
+//     tables do not wait for each other.
 type PostgresStore struct {
 	pool *pgxpool.Pool
 }
@@ -51,12 +59,23 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 		return Booking{}, err
 	}
 
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Booking{}, err
+	}
+	defer tx.Rollback(ctx) // does nothing once Commit has succeeded
+
+	// FOR NO KEY UPDATE queues other bookers of this table behind us until
+	// we commit. It is the weakest lock that does that: it still lets other
+	// transactions read the row and insert rows whose foreign key points at
+	// it, which FOR UPDATE would block.
 	var price int64
 	var minSeats, maxSeats int
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		SELECT price_per_person_hour, min_seats, max_seats
 		FROM game_tables
-		WHERE id = $1 AND is_active`,
+		WHERE id = $1 AND is_active
+		FOR NO KEY UPDATE`,
 		req.TableID,
 	).Scan(&price, &minSeats, &maxSeats)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -92,7 +111,7 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 
 	// '[)' means the start is included and the end is not, so a booking that
 	// ends at 18:00 does not clash with one that starts at 18:00.
-	err = s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO bookings
 			(table_id, user_id, guest_name, party_size, period, status, hold_expires_at, total_amount, deposit_amount)
 		VALUES
@@ -107,6 +126,9 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	}
 	if err != nil {
 		return Booking{}, fmt.Errorf("insert booking: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Booking{}, fmt.Errorf("commit booking: %w", err)
 	}
 	return b, nil
 }
