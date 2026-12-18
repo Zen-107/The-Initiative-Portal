@@ -25,14 +25,29 @@ Go 1.25.7 or newer
   go run ./cmd/server
   open http://localhost:8080
 
+PostgreSQL 16 or newer
+  Easiest: `docker compose up -d db` starts one for you.
+  Your own install works too; the schema uses the citext and btree_gist
+  extensions, which ship with standard PostgreSQL.
+
+  DATABASE_URL=postgres://portal:portal@localhost:5432/portal?sslmode=disable
+  go run ./cmd/migrate up
+  go run ./cmd/migrate seed
+  go run ./cmd/server
+  open http://localhost:8080
+
+  Without DATABASE_URL the server runs, but keeps bookings in memory only.
+
 Optional
   Git                  to clone the repository
-  PostgreSQL 16+       only needed once the database step of docs/roadmap.md lands;
-                       db/schema.sql uses the citext and btree_gist extensions,
-                       which ship with standard PostgreSQL.
 
 
 Go libraries (third-party)
 --------------------------
-None yet. The server uses only the Go standard library.
-When libraries are added, they appear in go.mod; keep this section in step.
+Downloaded automatically from go.mod; listed here so you know what they are for.
+
+  github.com/jackc/pgx/v5        v5.13.0   PostgreSQL driver and connection pool
+  github.com/pressly/goose/v3    v3.27.0   schema migrations
+
+Both are pinned to versions that still support Go 1.25; newer goose needs Go 1.26.
+Keep this list in step with go.mod.

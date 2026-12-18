@@ -22,12 +22,14 @@
 
 ## ระยะที่ 1 ฐานข้อมูลจริง
 
-- [ ] เพิ่ม PostgreSQL เข้าไปใน docker-compose
-- [ ] ใช้เครื่องมือ migration เช่น `goose` หรือ `golang-migrate` แตก `db/schema.sql` ออกเป็นไฟล์ migration ทีละขั้น
-- [ ] เลือกวิธีคุยกับฐานข้อมูล แนะนำ `pgx` คู่กับ `sqlc` (เขียน SQL เองแล้วให้มันสร้างโค้ด Go ที่ตรวจชนิดข้อมูลให้) เหมาะกับคนชอบ database เพราะได้เขียน SQL เต็มๆ
-- [ ] เขียน `PostgresStore` ที่ทำตาม interface `booking.Store` เดิม แปลง error `23P01` ของ Postgres เป็น `ErrConflict`
-- [ ] ใช้ `cmd/rush` ยิงใส่ `PostgresStore` แล้วเก็บผลไว้ใน README ว่ายิง 100 คำขอพร้อมกัน ผ่าน 1 ชน 99
-- [ ] ไฟล์ seed ข้อมูลตัวอย่าง (โต๊ะ เวลาเปิดร้าน บัญชีแอดมินทดสอบ)
+- [x] เพิ่ม PostgreSQL เข้าไปใน docker-compose พร้อมบริการ `migrate` ที่รันครั้งเดียวก่อนเว็บเปิด
+- [x] ใช้ `goose` ทำ migration ไฟล์แรกคือ `db/migrations/00001_init.sql` ฝังไว้ในโปรแกรมด้วย `embed` และสั่งได้ผ่าน `go run ./cmd/migrate up|down|status|seed`
+- [x] คุยกับฐานข้อมูลด้วย `pgx` โดยตรง เขียน SQL เองทุกคำสั่ง ยังไม่ใช้ `sqlc` เพราะตัว `sqlc` ต้องใช้ cgo ซึ่งบน Windows ต้องลงตัวคอมไพล์ภาษา C เพิ่ม ถ้า query เยอะขึ้นค่อยรันมันผ่าน Docker
+- [x] เขียน `PostgresStore` ทำตาม interface `booking.Store` แปลง error `23P01` ของ Postgres เป็น `ErrConflict` และคิดราคากับมัดจำ 20% ตอนจอง
+- [x] ยิง `cmd/rush` ใส่ระบบที่ใช้ Postgres จริงผ่าน HTTP ยิงพร้อมกัน 300 คำขอ ผ่าน 1 ชน 299
+- [x] เทสต์ที่ต่อ Postgres จริง (`internal/booking/postgres_test.go`) รันเมื่อตั้ง `TEST_DATABASE_URL`
+- [x] ไฟล์ seed ข้อมูลตัวอย่าง (`db/seed/dev.sql` มีโซน โต๊ะ 6 ตัว เวลาเปิดร้าน และเกม) ส่วนบัญชีแอดมินทดสอบย้ายไปทำในระยะที่ 2 พร้อมระบบล็อกอิน
+- [ ] งานเบื้องหลังที่เปลี่ยนการจองที่ค้างจ่ายเกิน 15 นาทีเป็น `expired` ตอนนี้การจองใหม่ถือโต๊ะไว้ไม่มีวันหมด (อยู่ในระยะที่ 3 อยู่แล้ว)
 
 ## ระยะที่ 2 บัญชีผู้ใช้และสิทธิ์
 
