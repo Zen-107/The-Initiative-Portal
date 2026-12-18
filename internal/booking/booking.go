@@ -35,8 +35,11 @@ var ErrTableNotFound = errors.New("table not found")
 
 // Request is what a customer asks for.
 type Request struct {
-	TableID   int
-	Name      string // guest name for now; becomes the logged-in user later
+	TableID int
+	// UserID is the customer's account. 0 means staff are booking for a
+	// walk-in or phone customer who has no account, known only by Name.
+	UserID    int64
+	Name      string
 	PartySize int
 	Start     time.Time
 	End       time.Time
@@ -62,6 +65,7 @@ const (
 type Booking struct {
 	ID        int64     `json:"id"`
 	TableID   int       `json:"tableId"`
+	UserID    int64     `json:"userId,omitempty"` // 0 for a walk-in booked by staff
 	Name      string    `json:"name"`
 	PartySize int       `json:"partySize"`
 	Start     time.Time `json:"start"`

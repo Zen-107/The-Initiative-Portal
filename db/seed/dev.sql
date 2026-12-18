@@ -1,4 +1,6 @@
 -- Sample data for local development and demos. Safe to run more than once.
+-- Never run it against a real shop's database: it adds accounts whose
+-- passwords are public.
 -- Prices are in satang: 6000 = 60 baht per person per hour.
 
 INSERT INTO zones (name) VALUES
@@ -41,3 +43,11 @@ SELECT * FROM (VALUES
     ('Splendor', 2, 4, 30, 2)
 ) AS g(title, min_players, max_players, play_minutes, copies)
 WHERE NOT EXISTS (SELECT 1 FROM games WHERE games.title = g.title);
+
+-- Development accounts. The passwords are listed in README.md, so this file
+-- must never be run against a real shop's database.
+INSERT INTO users (email, password_hash, display_name, role) VALUES
+    ('admin@portal.test',    '$argon2id$v=19$m=19456,t=2,p=1$0tMa/I3YTed3l/BCNfeDtg$tLLwvWdW3nXMj6ZqhhHVwlhTVuy62NGim4vVa7PhIXM', 'แอดมินทดสอบ', 'admin'),
+    ('staff@portal.test',    '$argon2id$v=19$m=19456,t=2,p=1$UfIs6/iOrhirstpGdhCtYA$LZNlSxaXfVhyuqUQezq4eUIaUqI/eqT+I2QutcQFZRY', 'พนักงานทดสอบ', 'staff'),
+    ('customer@portal.test', '$argon2id$v=19$m=19456,t=2,p=1$lvjztaMNSS6gssPIv57V+A$+TE42nvfy8/SiBoVNN7Ls50uXek/scI2EBAoYhyaLLU', 'ลูกค้าทดสอบ', 'customer')
+ON CONFLICT (email) DO NOTHING;

@@ -3,13 +3,12 @@ package booking
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Zen-107/The-Initiative-Portal/internal/database"
+	"github.com/Zen-107/The-Initiative-Portal/internal/database/dbtest"
 )
 
 func TestPrice(t *testing.T) {
@@ -33,29 +32,10 @@ func TestPrice(t *testing.T) {
 	}
 }
 
-// testStore wipes and rebuilds the database named by TEST_DATABASE_URL.
-// The tests are skipped when it is not set. Never point it at real data.
+// testStore gives the test its own fresh database (see package dbtest).
 func testStore(t *testing.T) (*PostgresStore, *pgxpool.Pool) {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL not set; skipping PostgreSQL tests")
-	}
-	ctx := context.Background()
-	// "up" first so goose has its version table even on an empty database.
-	for _, cmd := range []string{"up", "reset", "up"} {
-		if err := database.Migrate(ctx, url, cmd); err != nil {
-			t.Fatalf("migrate %s: %v", cmd, err)
-		}
-	}
-	if err := database.Seed(ctx, url); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	pool, err := database.Open(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
+	pool := dbtest.New(t)
 	return NewPostgresStore(pool), pool
 }
 

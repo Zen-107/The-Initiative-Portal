@@ -71,6 +71,7 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 
 	total, deposit := Price(price, req.PartySize, req.Start, req.End)
 	b := Booking{
+		UserID:        req.UserID,
 		TableID:       req.TableID,
 		Name:          req.Name,
 		PartySize:     req.PartySize,
@@ -80,15 +81,24 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 		DepositAmount: deposit,
 	}
 
+	// A booking belongs to an account or, for walk-ins, carries a guest name;
+	// the table's CHECK constraint insists on at least one.
+	var userID, guestName any
+	if req.UserID != 0 {
+		userID = req.UserID
+	} else {
+		guestName = req.Name
+	}
+
 	// '[)' means the start is included and the end is not, so a booking that
 	// ends at 18:00 does not clash with one that starts at 18:00.
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO bookings
-			(table_id, guest_name, party_size, period, status, hold_expires_at, total_amount, deposit_amount)
+			(table_id, user_id, guest_name, party_size, period, status, hold_expires_at, total_amount, deposit_amount)
 		VALUES
-			($1, $2, $3, tstzrange($4, $5, '[)'), 'pending_payment', now() + make_interval(secs => $6), $7, $8)
+			($1, $2, $3, $4, tstzrange($5, $6, '[)'), 'pending_payment', now() + make_interval(secs => $7), $8, $9)
 		RETURNING id, status::text`,
-		req.TableID, req.Name, req.PartySize, req.Start, req.End, HoldFor.Seconds(), total, deposit,
+		req.TableID, userID, guestName, req.PartySize, req.Start, req.End, HoldFor.Seconds(), total, deposit,
 	).Scan(&b.ID, &b.Status)
 
 	var pgErr *pgconn.PgError
@@ -101,14 +111,35 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	return b, nil
 }
 
+// selectBookings is the shared start of every query that reads bookings.
+// The name shown is the guest name, or the account's display name.
+const selectBookings = `
+	SELECT b.id, b.table_id, COALESCE(b.user_id, 0), COALESCE(b.guest_name, u.display_name), b.party_size,
+	       lower(b.period), upper(b.period), b.status::text, b.total_amount, b.deposit_amount
+	FROM bookings b
+	LEFT JOIN users u ON u.id = b.user_id`
+
+func (s *PostgresStore) query(ctx context.Context, sql string, args ...any) ([]Booking, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Booking, error) {
+		var b Booking
+		err := row.Scan(&b.ID, &b.TableID, &b.UserID, &b.Name, &b.PartySize,
+			&b.Start, &b.End, &b.Status, &b.TotalAmount, &b.DepositAmount)
+		return b, err
+	})
+	if list == nil {
+		list = []Booking{} // encode as [] rather than null
+	}
+	return list, err
+}
+
 // List returns the bookings that still hold the table (not cancelled,
 // expired or finished), earliest first.
 func (s *PostgresStore) List(ctx context.Context, tableID int) ([]Booking, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT b.id, b.table_id, COALESCE(b.guest_name, u.display_name), b.party_size,
-		       lower(b.period), upper(b.period), b.status::text, b.total_amount, b.deposit_amount
-		FROM bookings b
-		LEFT JOIN users u ON u.id = b.user_id
+	list, err := s.query(ctx, selectBookings+`
 		WHERE b.table_id = $1
 		  AND b.status IN ('pending_payment', 'confirmed', 'checked_in')
 		ORDER BY lower(b.period)`,
@@ -117,18 +148,19 @@ func (s *PostgresStore) List(ctx context.Context, tableID int) ([]Booking, error
 	if err != nil {
 		return nil, fmt.Errorf("list bookings for table %d: %w", tableID, err)
 	}
+	return list, nil
+}
 
-	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Booking, error) {
-		var b Booking
-		err := row.Scan(&b.ID, &b.TableID, &b.Name, &b.PartySize,
-			&b.Start, &b.End, &b.Status, &b.TotalAmount, &b.DepositAmount)
-		return b, err
-	})
+// ListByUser returns every booking a customer has made, in any status,
+// latest first.
+func (s *PostgresStore) ListByUser(ctx context.Context, userID int64) ([]Booking, error) {
+	list, err := s.query(ctx, selectBookings+`
+		WHERE b.user_id = $1
+		ORDER BY lower(b.period) DESC`,
+		userID,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("read bookings for table %d: %w", tableID, err)
-	}
-	if list == nil {
-		list = []Booking{} // encode as [] rather than null
+		return nil, fmt.Errorf("list bookings for user %d: %w", userID, err)
 	}
 	return list, nil
 }
