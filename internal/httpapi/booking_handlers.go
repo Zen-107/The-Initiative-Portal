@@ -45,6 +45,10 @@ func (s *server) listTableBookings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) createBooking(w http.ResponseWriter, r *http.Request, u auth.User) {
+	if !u.EmailVerified {
+		writeError(w, http.StatusForbidden, "please verify your email first; the code was sent when you signed up")
+		return
+	}
 	id, ok := pathID(r)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "table id must be a positive number")

@@ -45,9 +45,11 @@ SELECT * FROM (VALUES
 WHERE NOT EXISTS (SELECT 1 FROM games WHERE games.title = g.title);
 
 -- Development accounts. The passwords are listed in README.md, so this file
--- must never be run against a real shop's database.
-INSERT INTO users (email, password_hash, display_name, role) VALUES
-    ('admin@portal.test',    '$argon2id$v=19$m=19456,t=2,p=1$0tMa/I3YTed3l/BCNfeDtg$tLLwvWdW3nXMj6ZqhhHVwlhTVuy62NGim4vVa7PhIXM', 'แอดมินทดสอบ', 'admin'),
-    ('staff@portal.test',    '$argon2id$v=19$m=19456,t=2,p=1$UfIs6/iOrhirstpGdhCtYA$LZNlSxaXfVhyuqUQezq4eUIaUqI/eqT+I2QutcQFZRY', 'พนักงานทดสอบ', 'staff'),
-    ('customer@portal.test', '$argon2id$v=19$m=19456,t=2,p=1$lvjztaMNSS6gssPIv57V+A$+TE42nvfy8/SiBoVNN7Ls50uXek/scI2EBAoYhyaLLU', 'ลูกค้าทดสอบ', 'customer')
-ON CONFLICT (email) DO NOTHING;
+-- must never be run against a real shop's database. Their emails count as
+-- verified, so they can book without receiving a code.
+INSERT INTO users (email, password_hash, display_name, role, email_verified_at) VALUES
+    ('admin@portal.test',    '$argon2id$v=19$m=19456,t=2,p=1$0tMa/I3YTed3l/BCNfeDtg$tLLwvWdW3nXMj6ZqhhHVwlhTVuy62NGim4vVa7PhIXM', 'แอดมินทดสอบ', 'admin', now()),
+    ('staff@portal.test',    '$argon2id$v=19$m=19456,t=2,p=1$UfIs6/iOrhirstpGdhCtYA$LZNlSxaXfVhyuqUQezq4eUIaUqI/eqT+I2QutcQFZRY', 'พนักงานทดสอบ', 'staff', now()),
+    ('customer@portal.test', '$argon2id$v=19$m=19456,t=2,p=1$lvjztaMNSS6gssPIv57V+A$+TE42nvfy8/SiBoVNN7Ls50uXek/scI2EBAoYhyaLLU', 'ลูกค้าทดสอบ', 'customer', now())
+ON CONFLICT (email) DO UPDATE
+    SET email_verified_at = COALESCE(users.email_verified_at, now()); -- databases seeded before verification existed

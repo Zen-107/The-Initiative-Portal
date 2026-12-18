@@ -148,3 +148,72 @@ func TestStore(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailCodes(t *testing.T) {
+	pool := dbtest.New(t)
+	st, err := NewStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	u, err := st.Register(ctx, Signup{Email: "ploy@example.com", Password: "board-games", DisplayName: "พลอย"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.EmailVerified {
+		t.Fatal("a new account must start unverified")
+	}
+
+	code, err := st.IssueCode(ctx, u.ID, PurposeVerifyEmail, u.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
+		t.Fatalf("code %q is not 6 digits", code)
+	}
+
+	// Asking again within a minute is refused.
+	var soon *TooSoonError
+	if _, err := st.IssueCode(ctx, u.ID, PurposeVerifyEmail, u.Email); !errors.As(err, &soon) || soon.Wait <= 0 {
+		t.Errorf("second code at once: got %v, want TooSoonError", err)
+	}
+
+	if _, err := st.VerifyEmail(ctx, u.ID, wrongCode(code)); !errors.Is(err, ErrCodeWrong) {
+		t.Errorf("wrong code: got %v", err)
+	}
+	got, err := st.VerifyEmail(ctx, u.ID, code)
+	if err != nil || !got.EmailVerified {
+		t.Fatalf("right code: %+v %v", got, err)
+	}
+	if _, err := st.VerifyEmail(ctx, u.ID, code); !errors.Is(err, ErrCodeExpired) {
+		t.Errorf("same code twice: got %v, want ErrCodeExpired", err)
+	}
+
+	// A code that has run out of time is refused even when right.
+	v, _ := st.Register(ctx, Signup{Email: "late@example.com", Password: "board-games", DisplayName: "late"})
+	code, _ = st.IssueCode(ctx, v.ID, PurposeVerifyEmail, v.Email)
+	pool.Exec(ctx, `UPDATE email_codes SET expires_at = now() - interval '1 second' WHERE user_id = $1`, v.ID)
+	if _, err := st.VerifyEmail(ctx, v.ID, code); !errors.Is(err, ErrCodeExpired) {
+		t.Errorf("expired code: got %v", err)
+	}
+
+	// After 5 wrong guesses even the right code is refused.
+	w, _ := st.Register(ctx, Signup{Email: "guess@example.com", Password: "board-games", DisplayName: "guess"})
+	code, _ = st.IssueCode(ctx, w.ID, PurposeVerifyEmail, w.Email)
+	for i := 0; i < CodeMaxAttempts; i++ {
+		if _, err := st.VerifyEmail(ctx, w.ID, wrongCode(code)); !errors.Is(err, ErrCodeWrong) {
+			t.Fatalf("guess %d: got %v", i+1, err)
+		}
+	}
+	if _, err := st.VerifyEmail(ctx, w.ID, code); !errors.Is(err, ErrCodeTooManyTries) {
+		t.Errorf("right code after 5 wrong: got %v, want ErrCodeTooManyTries", err)
+	}
+}
+
+// wrongCode returns a 6-digit code that differs from code.
+func wrongCode(code string) string {
+	if code == "000000" {
+		return "000001"
+	}
+	return "000000"
+}

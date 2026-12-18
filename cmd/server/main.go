@@ -6,6 +6,10 @@
 //	PORT            port to listen on, default 8080
 //	COOKIE_SECURE   "true" to send the session cookie over HTTPS only;
 //	                leave unset for http://localhost
+//	SMTP_ADDR       mail server host:port; unset prints emails to the log
+//	SMTP_USERNAME   mail server login, if it needs one
+//	SMTP_PASSWORD
+//	SMTP_FROM       sender, e.g. The Initiative Portal <no-reply@example.com>
 package main
 
 import (
@@ -19,6 +23,7 @@ import (
 	"github.com/Zen-107/The-Initiative-Portal/internal/booking"
 	"github.com/Zen-107/The-Initiative-Portal/internal/database"
 	"github.com/Zen-107/The-Initiative-Portal/internal/httpapi"
+	"github.com/Zen-107/The-Initiative-Portal/internal/mail"
 )
 
 func main() {
@@ -39,9 +44,26 @@ func main() {
 		log.Fatal(err)
 	}
 
+	var mailer mail.Mailer = mail.Log{}
+	if addr := os.Getenv("SMTP_ADDR"); addr != "" {
+		from := os.Getenv("SMTP_FROM")
+		if from == "" {
+			from = "The Initiative Portal <no-reply@portal.test>"
+		}
+		mailer = mail.SMTP{
+			Addr:     addr,
+			Username: os.Getenv("SMTP_USERNAME"),
+			Password: os.Getenv("SMTP_PASSWORD"),
+			From:     from,
+		}
+	} else {
+		log.Println("SMTP_ADDR not set: emails are printed to this log instead of sent")
+	}
+
 	handler := httpapi.New(httpapi.Config{
 		Bookings:      booking.NewPostgresStore(pool),
 		Users:         users,
+		Mailer:        mailer,
 		SecureCookies: os.Getenv("COOKIE_SECURE") == "true",
 		WebDir:        "./web",
 	})

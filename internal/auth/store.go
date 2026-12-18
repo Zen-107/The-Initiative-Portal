@@ -47,12 +47,22 @@ type ValidationError struct{ Msg string }
 func (e *ValidationError) Error() string { return e.Msg }
 
 type User struct {
-	ID          int64     `json:"id"`
-	Email       string    `json:"email"`
-	DisplayName string    `json:"displayName"`
-	Phone       string    `json:"phone,omitempty"`
-	Role        Role      `json:"role"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID            int64     `json:"id"`
+	Email         string    `json:"email"`
+	DisplayName   string    `json:"displayName"`
+	Phone         string    `json:"phone,omitempty"`
+	Role          Role      `json:"role"`
+	EmailVerified bool      `json:"emailVerified"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// userColumns and fields go together: every query that returns a User
+// selects these columns, from users aliased as u, and scans them with fields.
+const userColumns = `u.id, u.email::text, u.display_name, COALESCE(u.phone, ''), u.role::text,
+	u.email_verified_at IS NOT NULL, u.created_at`
+
+func (u *User) fields() []any {
+	return []any{&u.ID, &u.Email, &u.DisplayName, &u.Phone, &u.Role, &u.EmailVerified, &u.CreatedAt}
 }
 
 type Store struct {
@@ -116,11 +126,11 @@ func (st *Store) Register(ctx context.Context, in Signup) (User, error) {
 
 	var u User
 	err = st.pool.QueryRow(ctx, `
-		INSERT INTO users (email, password_hash, display_name, phone)
+		INSERT INTO users AS u (email, password_hash, display_name, phone)
 		VALUES ($1, $2, $3, NULLIF($4, ''))
-		RETURNING id, email::text, display_name, COALESCE(phone, ''), role::text, created_at`,
+		RETURNING `+userColumns,
 		in.Email, hash, in.DisplayName, in.Phone,
-	).Scan(&u.ID, &u.Email, &u.DisplayName, &u.Phone, &u.Role, &u.CreatedAt)
+	).Scan(u.fields()...)
 
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation on email
@@ -138,11 +148,11 @@ func (st *Store) Login(ctx context.Context, email, password string) (User, error
 	var u User
 	var hash string
 	err := st.pool.QueryRow(ctx, `
-		SELECT id, email::text, display_name, COALESCE(phone, ''), role::text, created_at, password_hash
-		FROM users
-		WHERE email = $1 AND deleted_at IS NULL`,
+		SELECT `+userColumns+`, u.password_hash
+		FROM users u
+		WHERE u.email = $1 AND u.deleted_at IS NULL`,
 		strings.TrimSpace(email),
-	).Scan(&u.ID, &u.Email, &u.DisplayName, &u.Phone, &u.Role, &u.CreatedAt, &hash)
+	).Scan(append(u.fields(), &hash)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		CheckPassword(password, st.dummyHash)
 		return User{}, ErrBadCredentials
@@ -198,7 +208,7 @@ func (st *Store) NewSession(ctx context.Context, userID int64, userAgent, ip str
 func (st *Store) UserBySession(ctx context.Context, token string) (User, error) {
 	var u User
 	err := st.pool.QueryRow(ctx, `
-		SELECT u.id, u.email::text, u.display_name, COALESCE(u.phone, ''), u.role::text, u.created_at
+		SELECT `+userColumns+`
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
@@ -206,7 +216,7 @@ func (st *Store) UserBySession(ctx context.Context, token string) (User, error) 
 		  AND s.expires_at > now()
 		  AND u.deleted_at IS NULL`,
 		hashToken(token),
-	).Scan(&u.ID, &u.Email, &u.DisplayName, &u.Phone, &u.Role, &u.CreatedAt)
+	).Scan(u.fields()...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNoSession
 	}

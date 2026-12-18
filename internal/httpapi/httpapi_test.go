@@ -1,18 +1,48 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Zen-107/The-Initiative-Portal/internal/auth"
 	"github.com/Zen-107/The-Initiative-Portal/internal/booking"
 	"github.com/Zen-107/The-Initiative-Portal/internal/database/dbtest"
 )
+
+// inbox stands in for the mail server and keeps every message sent.
+type inbox struct {
+	mu   sync.Mutex
+	sent map[string][]string // address: subjects, oldest first
+}
+
+func (in *inbox) Send(_ context.Context, to, subject, _ string) error {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.sent[to] = append(in.sent[to], subject)
+	return nil
+}
+
+var sixDigits = regexp.MustCompile(`\d{6}`)
+
+// code returns the code in the newest email sent to an address.
+func (in *inbox) code(t *testing.T, to string) string {
+	t.Helper()
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	list := in.sent[to]
+	if len(list) == 0 {
+		t.Fatalf("no email sent to %s", to)
+	}
+	return sixDigits.FindString(list[len(list)-1])
+}
 
 // client is one browser: it keeps its own cookies.
 type client struct {
@@ -21,8 +51,9 @@ type client struct {
 	http *http.Client
 }
 
-func newServer(t *testing.T) func() *client {
+func newServer(t *testing.T) (func() *client, *inbox) {
 	pool := dbtest.New(t)
+	mails := &inbox{sent: map[string][]string{}}
 	users, err := auth.NewStore(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -30,13 +61,14 @@ func newServer(t *testing.T) func() *client {
 	srv := httptest.NewServer(New(Config{
 		Bookings: booking.NewPostgresStore(pool),
 		Users:    users,
+		Mailer:   mails,
 		WebDir:   "../../web",
 	}))
 	t.Cleanup(srv.Close)
 	return func() *client {
 		jar, _ := cookiejar.New(nil)
 		return &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}
-	}
+	}, mails
 }
 
 // do sends a request and returns the status and the body as text.
@@ -71,7 +103,7 @@ func (c *client) must(want int, method, path, body string) string {
 const evening = `"start":"2026-12-20T18:00:00+07:00","end":"2026-12-20T21:00:00+07:00"`
 
 func TestBookingNeedsLoginAndHidesNames(t *testing.T) {
-	open := newServer(t)
+	open, mails := newServer(t)
 	ploy, anon, staff := open(), open(), open()
 
 	anon.must(401, "POST", "/api/tables/1/bookings", `{"partySize":2,`+evening+`}`)
@@ -79,9 +111,13 @@ func TestBookingNeedsLoginAndHidesNames(t *testing.T) {
 
 	ploy.must(201, "POST", "/api/auth/register", `{"email":"ploy@example.com","password":"board-games","displayName":"พลอย"}`)
 	me := ploy.must(200, "GET", "/api/auth/me", "")
-	if !strings.Contains(me, `"role":"customer"`) {
+	if !strings.Contains(me, `"role":"customer"`) || !strings.Contains(me, `"emailVerified":false`) {
 		t.Errorf("me: %s", me)
 	}
+
+	// No booking until the emailed code is entered.
+	ploy.must(403, "POST", "/api/tables/1/bookings", `{"partySize":2,`+evening+`}`)
+	ploy.must(200, "POST", "/api/auth/verify-email", `{"code":"`+mails.code(t, "ploy@example.com")+`"}`)
 
 	var b booking.Booking
 	json.Unmarshal([]byte(ploy.must(201, "POST", "/api/tables/1/bookings", `{"partySize":2,`+evening+`}`)), &b)
@@ -120,7 +156,8 @@ func TestBookingNeedsLoginAndHidesNames(t *testing.T) {
 }
 
 func TestLoginLimit(t *testing.T) {
-	c := newServer(t)()
+	open, _ := newServer(t)
+	c := open()
 	wrong := `{"email":"customer@portal.test","password":"wrong-password"}`
 	for i := 0; i < 5; i++ {
 		c.must(401, "POST", "/api/auth/login", wrong)
@@ -133,7 +170,8 @@ func TestLoginLimit(t *testing.T) {
 }
 
 func TestRegisterErrors(t *testing.T) {
-	c := newServer(t)()
+	open, _ := newServer(t)
+	c := open()
 	c.must(400, "POST", "/api/auth/register", `{"email":"not-an-email","password":"board-games","displayName":"x"}`)
 	c.must(400, "POST", "/api/auth/register", `{"email":"a@example.com","password":"short","displayName":"x"}`)
 	c.must(400, "POST", "/api/auth/register", `{"email":"a@example.com","password":"board-games","displayName":"x","role":"admin"}`)
@@ -142,11 +180,35 @@ func TestRegisterErrors(t *testing.T) {
 
 // A form on another website must not be able to post with the customer's cookie.
 func TestCrossSiteBlocked(t *testing.T) {
-	c := newServer(t)()
+	open, _ := newServer(t)
+	c := open()
 	c.must(200, "POST", "/api/auth/login", `{"email":"customer@portal.test","password":"customer-dev-pass"}`)
 	got, _ := c.do("POST", "/api/tables/1/bookings", `{"partySize":2,`+evening+`}`,
 		"Sec-Fetch-Site", "cross-site", "Origin", "https://evil.example")
 	if got != http.StatusForbidden {
 		t.Errorf("cross-site POST: got %d, want 403", got)
 	}
+}
+
+func TestVerifyEmailErrors(t *testing.T) {
+	open, mails := newServer(t)
+	c := open()
+	c.must(201, "POST", "/api/auth/register", `{"email":"ploy@example.com","password":"board-games","displayName":"พลอย"}`)
+	code := mails.code(t, "ploy@example.com")
+
+	// A new code within the first minute is refused, with the wait in Retry-After.
+	if got, _ := c.do("POST", "/api/auth/verify-email/resend", ""); got != http.StatusTooManyRequests {
+		t.Errorf("resend at once: got %d, want 429", got)
+	}
+
+	wrong := "000000"
+	if code == wrong {
+		wrong = "000001"
+	}
+	c.must(400, "POST", "/api/auth/verify-email", `{"code":"`+wrong+`"}`)
+	c.must(200, "POST", "/api/auth/verify-email", `{"code":"`+code+`"}`)
+	c.must(409, "POST", "/api/auth/verify-email/resend", "")
+
+	// Not logged in: nothing to verify.
+	open().must(401, "POST", "/api/auth/verify-email", `{"code":"`+code+`"}`)
 }

@@ -3,8 +3,9 @@
 //
 //	go run ./cmd/rush -n 300 -url http://localhost:8080
 //
-// Booking needs a login, so it first signs up a throwaway customer account
-// and sends every request with that account's session cookie.
+// Booking needs a logged-in account with a verified email, so it logs in
+// first (by default as the seeded test customer) and sends every request
+// with that session cookie.
 package main
 
 import (
@@ -23,17 +24,20 @@ func main() {
 	n := flag.Int("n", 300, "number of booking requests sent at the same moment")
 	base := flag.String("url", "http://localhost:8080", "server address")
 	table := flag.Int("table", 1, "table id to fight over")
+	email := flag.String("email", "customer@portal.test", "account to book with")
+	password := flag.String("password", "customer-dev-pass", "its password")
 	flag.Parse()
 
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, Timeout: 30 * time.Second}
-	signUp(client, *base)
+	logIn(client, *base, *email, *password)
 
 	url := fmt.Sprintf("%s/api/tables/%d/bookings", *base, *table)
 	body := `{"partySize":2,"start":"2026-12-20T18:00:00+07:00","end":"2026-12-20T21:00:00+07:00"}`
 
 	var mu sync.Mutex
 	counts := map[int]int{}
+	netErrs := map[string]int{} // requests that got no HTTP answer at all, by reason
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 
@@ -43,14 +47,14 @@ func main() {
 			defer wg.Done()
 			<-start
 			resp, err := client.Post(url, "application/json", bytes.NewBufferString(body))
-			code := 0
-			if err == nil {
-				code = resp.StatusCode
-				resp.Body.Close()
-			}
 			mu.Lock()
-			counts[code]++
-			mu.Unlock()
+			defer mu.Unlock()
+			if err != nil {
+				netErrs[err.Error()]++
+				return
+			}
+			counts[resp.StatusCode]++
+			resp.Body.Close()
 		}()
 	}
 
@@ -61,23 +65,24 @@ func main() {
 	fmt.Printf("%d requests in %v\n", *n, time.Since(began).Round(time.Millisecond))
 	fmt.Printf("  201 accepted : %d\n", counts[http.StatusCreated])
 	fmt.Printf("  409 conflict : %d\n", counts[http.StatusConflict])
-	if other := *n - counts[http.StatusCreated] - counts[http.StatusConflict]; other > 0 {
-		fmt.Printf("  other/failed : %d %v\n", other, counts)
+	for code, c := range counts {
+		if code != http.StatusCreated && code != http.StatusConflict {
+			fmt.Printf("  %d          : %d\n", code, c)
+		}
+	}
+	for msg, c := range netErrs {
+		fmt.Printf("  no answer    : %d (%s)\n", c, msg)
 	}
 }
 
-func signUp(client *http.Client, base string) {
-	account, _ := json.Marshal(map[string]string{
-		"email":       fmt.Sprintf("rush-%d@portal.test", time.Now().UnixNano()),
-		"password":    "rush-tool-password",
-		"displayName": "rush tool",
-	})
-	resp, err := client.Post(base+"/api/auth/register", "application/json", bytes.NewReader(account))
+func logIn(client *http.Client, base, email, password string) {
+	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
+	resp, err := client.Post(base+"/api/auth/login", "application/json", bytes.NewReader(body))
 	if err != nil {
-		log.Fatalf("sign up: %v", err)
+		log.Fatalf("log in: %v", err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		log.Fatalf("sign up: server answered %s", resp.Status)
+	if resp.StatusCode != http.StatusOK {
+		log.Fatalf("log in as %s: server answered %s", email, resp.Status)
 	}
 }

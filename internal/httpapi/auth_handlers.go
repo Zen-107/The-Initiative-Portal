@@ -112,9 +112,74 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create account")
 		return
 	}
-	// Signing up logs you in, so the next step can be booking straight away.
-	if s.startSession(w, r, u) {
-		writeJSON(w, http.StatusCreated, u)
+	// Signing up logs you in and emails a code. Booking stays closed until
+	// the code is entered, which proves the address belongs to this person.
+	if !s.startSession(w, r, u) {
+		return
+	}
+	if err := s.sendVerifyCode(r.Context(), u); err != nil {
+		// The account exists either way; the customer can press "resend".
+		log.Printf("send verification code to user %d: %v", u.ID, err)
+	}
+	writeJSON(w, http.StatusCreated, u)
+}
+
+func (s *server) sendVerifyCode(ctx context.Context, u auth.User) error {
+	code, err := s.Users.IssueCode(ctx, u.ID, auth.PurposeVerifyEmail, u.Email)
+	if err != nil {
+		return err
+	}
+	subject := "รหัสยืนยันอีเมล " + code
+	body := "สวัสดีคุณ " + u.DisplayName + "\n\n" +
+		"รหัสยืนยันอีเมลของคุณคือ " + code + "\n\n" +
+		"นำรหัสนี้ไปกรอกในหน้าเว็บเพื่อเริ่มจองโต๊ะได้ รหัสใช้ได้ " +
+		strconv.Itoa(int(auth.CodeLifetime.Minutes())) + " นาที และใช้ได้ครั้งเดียว\n\n" +
+		"ถ้าคุณไม่ได้สมัครสมาชิก ไม่ต้องทำอะไร ไม่มีใครใช้อีเมลนี้จองได้ถ้าไม่มีรหัสนี้\n\n" +
+		"The Initiative Portal"
+	return s.Mailer.Send(ctx, u.Email, subject, body)
+}
+
+func (s *server) verifyEmail(w http.ResponseWriter, r *http.Request, u auth.User) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if u.EmailVerified {
+		writeJSON(w, http.StatusOK, u)
+		return
+	}
+	verified, err := s.Users.VerifyEmail(r.Context(), u.ID, req.Code)
+	switch {
+	case errors.Is(err, auth.ErrCodeWrong):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, auth.ErrCodeExpired), errors.Is(err, auth.ErrCodeTooManyTries):
+		writeError(w, http.StatusGone, err.Error())
+	case err != nil:
+		log.Printf("verify email for user %d: %v", u.ID, err)
+		writeError(w, http.StatusInternalServerError, "could not check the code")
+	default:
+		writeJSON(w, http.StatusOK, verified)
+	}
+}
+
+func (s *server) resendVerifyEmail(w http.ResponseWriter, r *http.Request, u auth.User) {
+	if u.EmailVerified {
+		writeError(w, http.StatusConflict, "this email is already verified")
+		return
+	}
+	err := s.sendVerifyCode(r.Context(), u)
+	var soon *auth.TooSoonError
+	switch {
+	case errors.As(err, &soon):
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(soon.Wait.Seconds()))))
+		writeError(w, http.StatusTooManyRequests, soon.Error())
+	case err != nil:
+		log.Printf("resend verification code to user %d: %v", u.ID, err)
+		writeError(w, http.StatusInternalServerError, "could not send the code")
+	default:
+		w.WriteHeader(http.StatusAccepted)
 	}
 }
 

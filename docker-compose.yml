@@ -16,6 +16,14 @@ services:
       timeout: 3s
       retries: 15
 
+  # Fake mail server: catches every email the app sends. Read them at
+  # http://localhost:8025; nothing reaches a real inbox.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:8025:8025"   # web inbox
+      - "127.0.0.1:1025:1025"   # SMTP, for go run on this machine
+
   # Runs once: apply migrations, load sample data, then exit.
   migrate:
     build: .
@@ -35,9 +43,13 @@ services:
     environment:
       PORT: "8080"
       DATABASE_URL: postgres://portal:portal@db:5432/portal?sslmode=disable
+      SMTP_ADDR: mailpit:1025
+      SMTP_FROM: The Initiative Portal <no-reply@portal.test>
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mailpit:
+        condition: service_started
     restart: unless-stopped
 
 volumes:

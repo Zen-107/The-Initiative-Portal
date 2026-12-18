@@ -11,6 +11,7 @@ import (
 
 	"github.com/Zen-107/The-Initiative-Portal/internal/auth"
 	"github.com/Zen-107/The-Initiative-Portal/internal/booking"
+	"github.com/Zen-107/The-Initiative-Portal/internal/mail"
 )
 
 // Bookings is what the API needs from a booking store. PostgresStore has it.
@@ -27,11 +28,14 @@ type Users interface {
 	NewSession(ctx context.Context, userID int64, userAgent, ip string) (string, time.Time, error)
 	UserBySession(ctx context.Context, token string) (auth.User, error)
 	EndSession(ctx context.Context, token string) error
+	IssueCode(ctx context.Context, userID int64, purpose auth.Purpose, email string) (string, error)
+	VerifyEmail(ctx context.Context, userID int64, code string) (auth.User, error)
 }
 
 type Config struct {
 	Bookings Bookings
 	Users    Users
+	Mailer   mail.Mailer
 	// SecureCookies adds the Secure flag so the browser only sends the
 	// session cookie over HTTPS. Turn it on everywhere except localhost.
 	SecureCookies bool
@@ -67,6 +71,8 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.Handle("GET /api/auth/me", s.requireLogin(s.me))
+	mux.Handle("POST /api/auth/verify-email", s.requireLogin(s.verifyEmail))
+	mux.Handle("POST /api/auth/verify-email/resend", s.requireLogin(s.resendVerifyEmail))
 
 	mux.HandleFunc("GET /api/tables/{id}/bookings", s.listTableBookings)
 	mux.Handle("POST /api/tables/{id}/bookings", s.requireLogin(s.createBooking))
