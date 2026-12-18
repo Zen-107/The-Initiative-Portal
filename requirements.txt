@@ -1,0 +1,38 @@
+The Initiative Portal - what you need to run this project
+==========================================================
+
+Note: this is a Go project. Go libraries are listed and pinned in go.mod
+and go.sum, and `go build` downloads them by itself. This file lists the
+tools you install on your machine.
+
+Pick ONE of the two ways below.
+
+
+Way 1: run with Docker (easiest, nothing else to install)
+---------------------------------------------------------
+Docker Engine 24 or newer, with Docker Compose v2
+  https://docs.docker.com/get-docker/
+
+  docker compose up --build
+  open http://localhost:8080
+
+
+Way 2: run on your machine
+--------------------------
+Go 1.25.7 or newer
+  https://go.dev/dl/
+
+  go run ./cmd/server
+  open http://localhost:8080
+
+Optional
+  Git                  to clone the repository
+  PostgreSQL 16+       only needed once the database step of docs/roadmap.md lands;
+                       db/schema.sql uses the citext and btree_gist extensions,
+                       which ship with standard PostgreSQL.
+
+
+Go libraries (third-party)
+--------------------------
+None yet. The server uses only the Go standard library.
+When libraries are added, they appear in go.mod; keep this section in step.
