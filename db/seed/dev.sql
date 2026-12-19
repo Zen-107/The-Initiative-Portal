@@ -29,24 +29,56 @@ WHERE student_price_per_person_hour IS NULL;
 -- Open 12:00 to 24:00 on weekdays, 10:00 to 24:00 at the weekend.
 -- '24:00' is a valid Postgres time and means end of day.
 INSERT INTO opening_hours (weekday, opens_at, closes_at) VALUES
-    (0, '10:00', '24:00'),
-    (1, '12:00', '24:00'),
-    (2, '12:00', '24:00'),
-    (3, '12:00', '24:00'),
-    (4, '12:00', '24:00'),
-    (5, '12:00', '24:00'),
-    (6, '10:00', '24:00')
+    (0, '10:00', '22:00'),
+    (1, '12:00', '22:00'),
+    (2, '12:00', '22:00'),
+    (3, '12:00', '22:00'),
+    (4, '12:00', '22:00'),
+    (5, '12:00', '22:00'),
+    (6, '10:00', '22:00')
 ON CONFLICT (weekday) DO NOTHING;
 
-INSERT INTO games (title, min_players, max_players, play_minutes, copies)
-SELECT * FROM (VALUES
-    ('Catan', 3, 4, 90, 2),
-    ('Ticket to Ride', 2, 5, 60, 2),
-    ('Codenames', 4, 8, 20, 3),
-    ('Azul', 2, 4, 40, 2),
-    ('Splendor', 2, 4, 30, 2)
-) AS g(title, min_players, max_players, play_minutes, copies)
-WHERE NOT EXISTS (SELECT 1 FROM games WHERE games.title = g.title);
+-- The game library. Cover pictures are in web/static/games; box covers
+-- belong to their publishers and are used here for a learning demo, with
+-- the owner named under each picture.
+INSERT INTO games (title, category, difficulty, min_players, max_players, min_minutes, max_minutes, copies,
+                   description, image, image_credit)
+VALUES
+    ('Catan', 'วางแผน แลกเปลี่ยน', 2, 3, 4, 60, 120, 2,
+     'สร้างหมู่บ้านบนเกาะ เก็บไม้ อิฐ ข้าวสาลี แล้วต่อรองแลกของกับเพื่อนเพื่อขยายเมือง เกมนี้ชนะด้วยการเจรจา เหมาะกับกลุ่มที่ชอบคุยกันเยอะ',
+     'catan.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Catan GmbH'),
+    ('Ticket to Ride', 'ครอบครัว', 1, 2, 5, 30, 60, 2,
+     'สะสมการ์ดสีเพื่อวางรางรถไฟเชื่อมเมืองตามภารกิจลับของตัวเอง กติกาอธิบายจบในห้านาที เล่นได้ทั้งคนที่เพิ่งเริ่มและสายเกม',
+     'ticket-to-ride.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Days of Wonder'),
+    ('Pandemic', 'ร่วมมือกัน', 2, 2, 4, 45, 60, 1,
+     'ทุกคนอยู่ทีมเดียวกัน ช่วยกันหยุดโรคระบาดสี่ชนิดก่อนจะลามไปทั่วโลก ถ้าไม่ชอบเกมที่ต้องแข่งกัน เกมนี้คือคำตอบ',
+     'pandemic.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Z-Man Games'),
+    ('Azul', 'วางแผน ภาพสวย', 1, 2, 4, 30, 45, 2,
+     'เลือกกระเบื้องลวดลายสวยมาปูผนังพระราชวัง กติกาง่ายแต่ต้องคิดล่วงหน้าว่าจะเหลืออะไรให้คู่แข่ง เหมาะกับคู่รักและเพื่อนสองสามคน',
+     'azul.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Next Move Games'),
+    ('Wingspan', 'สร้างระบบ ธรรมชาติ', 2, 1, 5, 40, 70, 1,
+     'ดึงนกหลากชนิดเข้ามาอยู่ในเขตอนุรักษ์ของคุณ นกแต่ละตัวมีพลังพิเศษที่ต่อกันเป็นคอมโบ การ์ดสวยมาก เล่นคนเดียวก็ได้',
+     'wingspan.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Stonemaier Games'),
+    ('Codenames', 'ปาร์ตี้ ทายคำ', 1, 4, 8, 15, 30, 3,
+     'แบ่งเป็นสองทีม หัวหน้าทีมใบ้คำเดียวให้เพื่อนเดาการ์ดสายลับของทีมตัวเอง เล่นตาละสิบห้านาที เหมาะกับกลุ่มใหญ่ที่อยากหัวเราะ',
+     'codenames.jpg', 'ภาพโดย JIP จาก Wikimedia Commons สัญญาอนุญาต CC BY-SA 3.0 เกมเป็นลิขสิทธิ์ของ Czech Games Edition'),
+    ('Splendor', 'วางแผน สะสม', 1, 2, 4, 30, 40, 2,
+     'เป็นพ่อค้าอัญมณีในยุคเรอเนสซองส์ เก็บเหรียญพลอยไปซื้อการ์ดเหมือง แล้วดึงขุนนางมาเป็นลูกค้า เกมสั้นที่เล่นซ้ำได้ไม่เบื่อ',
+     'splendor.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Space Cowboys'),
+    ('Carcassonne', 'วางแผน ต่อแผ่น', 1, 2, 5, 30, 45, 2,
+     'ผลัดกันหยิบแผ่นภาพมาต่อเป็นเมือง ถนน และทุ่งหญ้าแบบยุคกลาง แล้ววางคนไว้เก็บคะแนน แผนที่ไม่ซ้ำกันเลยสักตา',
+     'carcassonne.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Hans im Glück'),
+    ('Dixit', 'ปาร์ตี้ จินตนาการ', 1, 3, 6, 30, 40, 1,
+     'การ์ดเป็นภาพวาดแนวเหนือจริง ผู้เล่นเล่าเรื่องสั้นจากภาพแล้วให้คนอื่นทาย ต้องใบ้ไม่ง่ายไม่ยากเกินไป เล่นได้ทุกวัย',
+     'dixit.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Libellud'),
+    ('7 Wonders', 'วางแผน สร้างอารยธรรม', 2, 3, 7, 30, 45, 1,
+     'สร้างหนึ่งในเจ็ดสิ่งมหัศจรรย์ของโลกโบราณ ทุกคนเลือกการ์ดพร้อมกันแล้วส่งต่อให้คนข้าง ๆ คนเยอะก็ยังเล่นจบเร็ว',
+     'seven-wonders.jpg', 'ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ Repos Production')
+ON CONFLICT ((lower(title))) DO UPDATE SET
+    category = EXCLUDED.category, difficulty = EXCLUDED.difficulty,
+    min_players = EXCLUDED.min_players, max_players = EXCLUDED.max_players,
+    min_minutes = EXCLUDED.min_minutes, max_minutes = EXCLUDED.max_minutes,
+    description = EXCLUDED.description, image = EXCLUDED.image, image_credit = EXCLUDED.image_credit;
 
 -- Development accounts. The passwords are listed in README.md, so this file
 -- must never be run against a real shop's database. Their emails count as

@@ -12,6 +12,7 @@ import (
 )
 
 func TestPrice(t *testing.T) {
+	withDeposit(t, 20)
 	cases := []struct {
 		name           string
 		rate, student  int64
@@ -59,6 +60,14 @@ func TestCheckTime(t *testing.T) {
 }
 
 // testStore gives the test its own fresh database (see package dbtest).
+// withDeposit turns the deposit on for one test, as if the shop asked for
+// pct percent up front, and turns it back off when the test ends.
+func withDeposit(t *testing.T, pct int) {
+	old := DepositPercent
+	DepositPercent = pct
+	t.Cleanup(func() { DepositPercent = old })
+}
+
 func testStore(t *testing.T) (*PostgresStore, *pgxpool.Pool) {
 	t.Helper()
 	pool := dbtest.New(t)
@@ -77,6 +86,7 @@ func tableID(t *testing.T, pool *pgxpool.Pool, code string) int {
 // The same rush as the in-memory tests, against the database. No Go lock is
 // involved: only the exclusion constraint stops the other 99.
 func TestPostgresStoreBooksOnce(t *testing.T) {
+	withDeposit(t, 20)
 	s, pool := testStore(t)
 	a1 := tableID(t, pool, "A1")
 
@@ -153,6 +163,11 @@ func TestPostgresStoreRushOnlyConflicts(t *testing.T) {
 		if ok != 1 || conflict != n-1 {
 			t.Fatalf("round %d: got %d booked, %d conflicts, other errors %v; want 1 and %d", round+1, ok, conflict, others, n-1)
 		}
+		// One account may only hold a few upcoming bookings; clear this
+		// round's so the next round tests double booking and nothing else.
+		if _, err := pool.Exec(ctx, `UPDATE bookings SET status = 'cancelled' WHERE user_id = $1`, userID); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -220,15 +235,15 @@ func TestPostgresShopRules(t *testing.T) {
 	}
 	var rule *RuleError
 
-	// Seed hours: 12:00 to 24:00 on weekdays, from 10:00 at the weekend.
+	// Seed hours: 12:00 to 22:00 on weekdays, from 10:00 at the weekend.
 	if err := book(day.Add(8*h), day.Add(10*h), 0); !errors.As(err, &rule) {
 		t.Errorf("before opening: got %v, want a RuleError", err)
 	}
-	if err := book(day.Add(23*h), day.Add(25*h), 0); !errors.As(err, &rule) {
+	if err := book(day.Add(21*h), day.Add(23*h), 0); !errors.As(err, &rule) {
 		t.Errorf("past closing: got %v, want a RuleError", err)
 	}
-	if err := book(day.Add(22*h), day.Add(24*h), 0); err != nil {
-		t.Errorf("until midnight closing: %v", err)
+	if err := book(day.Add(20*h), day.Add(22*h), 0); err != nil {
+		t.Errorf("until closing at 22:00: %v", err)
 	}
 	if err := book(evening, evening.Add(h), 3); !errors.As(err, &rule) {
 		t.Errorf("more students than people: got %v", err)
@@ -254,6 +269,7 @@ func TestPostgresShopRules(t *testing.T) {
 }
 
 func TestPostgresAvailabilityAndExpiry(t *testing.T) {
+	withDeposit(t, 20)
 	s, pool := testStore(t)
 	ctx := context.Background()
 	a1 := tableID(t, pool, "A1")

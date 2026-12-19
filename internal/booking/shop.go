@@ -120,11 +120,11 @@ func (in TableInput) check() (TableInput, error) {
 	in.Zone = strings.TrimSpace(in.Zone)
 	switch {
 	case in.Code == "" || len(in.Code) > 20:
-		return in, &RuleError{"table code must be 1 to 20 characters"}
+		return in, &RuleError{Msg: "table code must be 1 to 20 characters"}
 	case in.MinSeats < 1 || in.MaxSeats < in.MinSeats || in.MaxSeats > 50:
-		return in, &RuleError{"seats must be at least 1, and max must not be below min (50 at most)"}
+		return in, &RuleError{Msg: "seats must be at least 1, and max must not be below min (50 at most)"}
 	case in.Price < 0 || in.StudentPrice < 0 || in.StudentPrice > in.Price:
-		return in, &RuleError{"prices must not be negative, and the student price must not be above the normal price"}
+		return in, &RuleError{Msg: "prices must not be negative, and the student price must not be above the normal price"}
 	}
 	return in, nil
 }
@@ -202,7 +202,7 @@ func (s *PostgresStore) SaveTable(ctx context.Context, actorID int64, id int, in
 func tableErr(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return &RuleError{"another table already has this code"}
+		return &RuleError{Msg: "another table already has this code"}
 	}
 	return err
 }
@@ -227,14 +227,14 @@ func (s *PostgresStore) SetOpeningHours(ctx context.Context, actorID int64, week
 	seen := map[int]bool{}
 	for _, h := range week {
 		if h.Weekday < 0 || h.Weekday > 6 || seen[h.Weekday] {
-			return &RuleError{"each weekday (0 to 6) may appear once"}
+			return &RuleError{Msg: "each weekday (0 to 6) may appear once"}
 		}
 		seen[h.Weekday] = true
 		if h.Opens < 0 || h.Opens >= 1440 || h.Closes < 0 || h.Closes > 1440 || h.Opens%30 != 0 || h.Closes%30 != 0 {
-			return &RuleError{"times must be on the hour or half hour, between 00:00 and 24:00"}
+			return &RuleError{Msg: "times must be on the hour or half hour, between 00:00 and 24:00"}
 		}
 		if h.Opens == h.Closes {
-			return &RuleError{"opening and closing time must differ"}
+			return &RuleError{Msg: "opening and closing time must differ"}
 		}
 	}
 	before, err := s.OpeningHours(ctx)
@@ -316,7 +316,7 @@ func (s *PostgresStore) RemoveClosure(ctx context.Context, actorID int64, id int
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return &RuleError{"no such closure"}
+		return &RuleError{Msg: "no such closure"}
 	}
 	if err := audit.Write(ctx, tx, actorID, "shop.remove_closure", "closure", int64(id), nil, nil); err != nil {
 		return err

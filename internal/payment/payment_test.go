@@ -32,7 +32,12 @@ var evening = func() time.Time {
 	return time.Date(d.Year(), d.Month(), d.Day(), 18, 0, 0, 0, booking.Bangkok)
 }()
 
+// setup turns the deposit on (20%, as the shop first planned), since these
+// tests are about paying it; the shop runs with no deposit for now.
 func setup(t *testing.T) (*Service, *booking.PostgresStore, *pgxpool.Pool, Demo) {
+	old := booking.DepositPercent
+	booking.DepositPercent = 20
+	t.Cleanup(func() { booking.DepositPercent = old })
 	pool := dbtest.New(t)
 	d := Demo{Secret: []byte("test")}
 	return NewService(pool, d), booking.NewPostgresStore(pool), pool, d

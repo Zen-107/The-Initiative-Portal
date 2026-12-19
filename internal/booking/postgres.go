@@ -11,11 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// HoldFor is how long a new booking keeps its table while waiting for the deposit.
+// HoldFor is how long a new booking keeps its table while waiting for the
+// deposit, when a deposit is asked for.
 const HoldFor = 15 * time.Minute
 
-// DepositPercent is the share of the total price paid up front.
-const DepositPercent = 20
+// DepositPercent is the share of the total price paid up front. It is 0 for
+// now: customers book from anywhere and pay at the shop, so a booking is
+// confirmed at once. The online payment code (internal/payment) stays ready:
+// set this above 0 and new bookings wait for the deposit again, holding the
+// table for HoldFor. It is a variable only so tests can turn the deposit on;
+// change it here, not at run time.
+var DepositPercent = 0
+
+// MaxUpcoming is how many bookings one account may have waiting at once.
+// With no deposit, this is what stops one account from taking every table
+// and never coming.
+const MaxUpcoming = 3
 
 // pgExclusionViolation is the Postgres error code raised when a row breaks an
 // EXCLUDE constraint, here bookings_no_overlap.
@@ -29,7 +40,7 @@ func Price(rate, studentRate int64, partySize, students int, start, end time.Tim
 	minutes := int64(end.Sub(start) / time.Minute)
 	perHour := rate*int64(partySize-students) + studentRate*int64(students)
 	total = perHour * minutes / 60
-	deposit = total * DepositPercent / 100
+	deposit = total * int64(DepositPercent) / 100
 	return total, deposit
 }
 
@@ -96,12 +107,22 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	if err := checkShopOpen(ctx, tx, req.Start, req.End); err != nil {
 		return Booking{}, err
 	}
+	if req.UserID != 0 {
+		if err := checkUpcoming(ctx, tx, req.UserID); err != nil {
+			return Booking{}, err
+		}
+	}
 
 	// Holds that ran out still sit in the exclusion constraint until the
 	// background job marks them expired. Expire this table's now, while we
 	// hold its lock, so a customer is never refused because of a dead hold.
 	if _, err := tx.Exec(ctx, expireHoldsSQL+` AND table_id = $1`+expireHoldsAudit, req.TableID); err != nil {
 		return Booking{}, fmt.Errorf("expire old holds: %w", err)
+	}
+
+	games, err := reserveGames(ctx, tx, req.GameIDs, req.Start, req.End, req.End.Sub(req.Start), 0)
+	if err != nil {
+		return Booking{}, err
 	}
 
 	total, deposit := Price(price, studentPrice, req.PartySize, req.StudentCount, req.Start, req.End)
@@ -126,15 +147,22 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 		guestName = req.Name
 	}
 
+	// With no deposit to pay the booking is confirmed at once; otherwise it
+	// holds the table for HoldFor while the customer pays.
+	status, hold := StatusConfirmed, any(nil)
+	if deposit > 0 {
+		status, hold = StatusPendingPayment, time.Now().Add(HoldFor)
+	}
+
 	// '[)' means the start is included and the end is not, so a booking that
 	// ends at 18:00 does not clash with one that starts at 18:00.
 	err = tx.QueryRow(ctx, `
 		INSERT INTO bookings
 			(table_id, user_id, guest_name, party_size, student_count, period, status, hold_expires_at, total_amount, deposit_amount)
 		VALUES
-			($1, $2, $3, $4, $5, tstzrange($6, $7, '[)'), 'pending_payment', now() + make_interval(secs => $8), $9, $10)
+			($1, $2, $3, $4, $5, tstzrange($6, $7, '[)'), $8, $9, $10, $11)
 		RETURNING id, status::text, hold_expires_at, created_at`,
-		req.TableID, userID, guestName, req.PartySize, req.StudentCount, req.Start, req.End, HoldFor.Seconds(), total, deposit,
+		req.TableID, userID, guestName, req.PartySize, req.StudentCount, req.Start, req.End, status, hold, total, deposit,
 	).Scan(&b.ID, &b.Status, &b.HoldExpiresAt, &b.CreatedAt)
 
 	var pgErr *pgconn.PgError
@@ -143,6 +171,11 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	}
 	if err != nil {
 		return Booking{}, fmt.Errorf("insert booking: %w", err)
+	}
+	for _, g := range games {
+		if _, err := tx.Exec(ctx, `INSERT INTO booking_games (booking_id, game_id) VALUES ($1, $2)`, b.ID, g.ID); err != nil {
+			return Booking{}, fmt.Errorf("reserve game %d: %w", g.ID, err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Booking{}, fmt.Errorf("commit booking: %w", err)

@@ -48,6 +48,9 @@ type Request struct {
 	StudentCount int
 	Start        time.Time
 	End          time.Time
+	// GameIDs are the games the party wants ready at the table, at most
+	// MaxGamesPerBooking.
+	GameIDs []int
 }
 
 // check holds the rules every store applies before touching its storage.
@@ -59,7 +62,7 @@ func (r Request) check() error {
 		return ErrPartySize
 	}
 	if r.StudentCount < 0 || r.StudentCount > r.PartySize {
-		return &RuleError{"the number of students must be between 0 and the party size"}
+		return &RuleError{Msg: "the number of students must be between 0 and the party size"}
 	}
 	return nil
 }

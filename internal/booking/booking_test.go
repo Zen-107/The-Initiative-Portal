@@ -10,11 +10,11 @@ import (
 	"time"
 )
 
-// evening is 18:00 Bangkok time one week from today: always in the future,
+// evening is 16:00 Bangkok time one week from today: always in the future,
 // inside opening hours, and within the booking window.
 var evening = func() time.Time {
 	d := time.Now().In(Bangkok).AddDate(0, 0, 7)
-	return time.Date(d.Year(), d.Month(), d.Day(), 18, 0, 0, 0, Bangkok)
+	return time.Date(d.Year(), d.Month(), d.Day(), 16, 0, 0, 0, Bangkok)
 }()
 
 // rush starts n goroutines that all try to book the same table for the same

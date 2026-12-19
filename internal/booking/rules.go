@@ -25,12 +25,17 @@ const (
 )
 
 // RuleError explains why the shop does not accept a booking. The API sends
-// its text back with status 400.
-type RuleError struct{ Msg string }
+// Msg back with status 400. Th, when set, is the same message in Thai for
+// the web pages; messages that name a game need it, because the fixed
+// translation table cannot know every game's name.
+type RuleError struct {
+	Msg string
+	Th  string
+}
 
 func (e *RuleError) Error() string { return e.Msg }
 
-func ruleErr(format string, args ...any) error { return &RuleError{fmt.Sprintf(format, args...)} }
+func ruleErr(format string, args ...any) error { return &RuleError{Msg: fmt.Sprintf(format, args...)} }
 
 // checkTime applies the rules that need no database: length, step, and
 // how far ahead.
@@ -63,6 +68,13 @@ type querier interface {
 // does not touch a closure.
 func checkShopOpen(ctx context.Context, q querier, start, end time.Time) error {
 	open, close, err := openingOn(ctx, q, start)
+	if err != nil || start.Before(open) {
+		// After midnight the booking may belong to the night before, when
+		// the shop is open past midnight.
+		if o, c, err2 := openingOn(ctx, q, start.AddDate(0, 0, -1)); err2 == nil && start.Before(c) {
+			open, close, err = o, c, nil
+		}
+	}
 	if err != nil {
 		return err
 	}
