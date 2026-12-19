@@ -1,36 +1,100 @@
 # The Initiative Portal
 
-A table-booking system for a board game cafe, written in Go.
-Customers see which tables are free, book a time slot and pay a deposit;
-staff manage tables, bookings and payments from an admin side.
+A table-booking system for a night-time board game cafe, written in Go.
+Customers browse the shop's games, see which tables are free, book a time
+slot with up to three games ready on the table, and pay at the shop when
+they leave. Staff run the day from the back office: seat people, take
+walk-ins at free tables, take cash, add time for a table that wants to keep
+playing, look after the game shelf and confirm student cards at the counter.
 
-I am building this project to learn Go in depth, so the whole stack is Go:
-the HTTP server, the booking logic, and the web pages (rendered by Go
-templates with htmx).
+I built this project to learn Go in depth, so the whole stack is Go: the
+HTTP server, the booking logic, and the web pages (Go `html/template` with
+htmx, no JavaScript framework). The site is in Thai.
 
-> **Status: early.** Bookings and accounts are stored in PostgreSQL;
-> payments and the real web pages are next. The plan is in
-> [docs/roadmap.md](docs/roadmap.md).
+> **Status: a learning demo.** Everything below runs locally against
+> PostgreSQL. Payments go through a simulated provider (no real money) and
+> the site is not deployed. Design notes are in [docs/](docs/).
 
-## What works today
+## What it does
+
+**Customers**
+- Browse the game library: cover, genre, difficulty, players and play time,
+  filtered by number of players, difficulty and genre without a page reload.
+- Search free tables for a date, start time, length and party size. Each
+  table shows its total price and how it was calculated.
+- Pick up to 3 games for the booking. The page adds up the games' play time
+  and compares it with the hours booked (enough, tight, or not enough).
+  The server checks the same thing, and that a box of each game is free for
+  that time (a game with 2 boxes can be on 2 tables at once).
+- The booking rules are shown again right before the "book" buttons.
+- A booking is confirmed at once and paid at the shop: people book from
+  class or home and just walk in at their time. One account can hold at
+  most 3 upcoming bookings, and cancel any of them before the start.
+- Online deposits are built but switched off (`booking.DepositPercent` is
+  0). Setting it to, say, 20 brings back the 15-minute hold, the PromptPay
+  deposit (simulated by a demo provider with signed webhooks) and refunds
+  for early cancellation; their tests run with the deposit turned on.
+- Student price after verifying a university (`.ac.th`) email, or after
+  staff check a student card at the counter.
+
+**Staff** work in a separate back office with a side menu; they do not book
+tables for themselves, and the shop's public pages show them a "preview"
+bar instead.
+- Today board: one card per table showing who is seated or coming next,
+  party size, games and money owed, coloured by state (seated, overdue,
+  waiting). It refreshes itself every minute (not while staff are filling
+  in a form) and lists the games to put out in the next three hours.
+- Walk-ins: a table that is free now shows how long it stays free (until
+  its next booking or closing time) and a short form for name, party size,
+  students, length and a game. The booking starts that minute, already
+  seated.
+- One button when a party leaves takes the cash still owed and finishes the
+  booking.
+- Day list for any date, with buttons to seat, take cash, mark no-show,
+  finish and cancel.
+- Add time to a confirmed or seated booking in 30-minute steps; the table
+  must be free and the shop open, and the extra time is added to the bill.
+  Seated parties past their end time are flagged.
+- Add, edit and take games off the shelf.
+- Search customers, see student status and expiry, confirm a student card
+  (valid for a year) or clear it.
+- Refunds to finish, and an audit log of who changed what.
+
+**Admins** (the shop owner) use the same back office and also manage
+tables and prices, opening hours, closures, accounts and roles, see a daily
+revenue report, and can preview the storefront as customers see it.
+
+The monthly membership (450 baht for 30 days) is shown on the home page as
+information only; members sign up at the counter.
+
+## Web pages and API
+
+The web pages and a JSON API share the same rules. Main API routes:
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `POST /api/auth/register` | anyone | create a customer account, log in, and email a 6-digit code |
-| `POST /api/auth/verify-email` | logged in | enter the code (`{"code": "042917"}`); needed before booking |
-| `POST /api/auth/verify-email/resend` | logged in | send a new code; at most one a minute and five an hour |
-| `POST /api/auth/login` | anyone | log in; 5 wrong passwords per email and address lock it for 15 minutes |
-| `POST /api/auth/logout` | anyone | end the session |
-| `GET  /api/auth/me` | logged in | the current account |
-| `GET  /api/tables/{id}/bookings` | anyone | when the table is taken; staff also see who booked it |
-| `POST /api/tables/{id}/bookings` | verified email | book a table; staff may add `name` to book for a walk-in |
-| `GET  /api/bookings/mine` | logged in | my bookings, latest first |
+| `POST /api/auth/register`, `/login`, `/logout` | anyone | accounts and sessions |
+| `POST /api/auth/verify-email` | logged in | enter the 6-digit email code; needed before booking |
+| `POST /api/auth/password/forgot`, `/reset` | anyone | reset a password by email code |
+| `GET  /api/games`, `/api/games/{id}` | anyone | the game library |
+| `GET  /api/availability` | anyone | free tables and prices for a time and party size |
+| `POST /api/tables/{id}/bookings` | verified email | book a table, optionally with `gameIds` |
+| `GET  /api/bookings/mine`, `/api/bookings/{id}` | logged in | my bookings |
+| `POST /api/bookings/{id}/cancel` | logged in | cancel |
+| `POST /api/bookings/{id}/pay` | logged in | pay the deposit (only when a deposit is switched on) |
+| `POST /api/webhooks/{provider}` | provider | signed payment notification |
+| `POST /api/staff/tables/{id}/walk-in` | staff | seat a walk-in now (`{"name":"...","partySize":2,"minutes":120}`) |
+| `POST /api/staff/bookings/{id}/extend` | staff | add time (`{"minutes": 60}`) |
+| `POST /api/staff/games`, `PUT /api/staff/games/{id}` | staff | add or change a game |
+| `POST`/`DELETE /api/staff/customers/{id}/student` | staff | confirm or clear a student card |
+| `GET  /api/admin/...` | staff or admin | day view, refunds, audit log, tables, hours, report |
 
-A booking request looks like this. It is priced when it is made and holds
-the table for 15 minutes while the deposit (20%) is pending.
+A booking request looks like this. It is priced when it is made and is
+confirmed at once (with a deposit switched on, it would hold the table for
+15 minutes while the deposit is pending).
 
 ```json
-{"partySize": 4, "start": "2026-12-20T18:00:00+07:00", "end": "2026-12-20T21:00:00+07:00"}
+{"partySize": 4, "start": "2026-12-20T18:00:00+07:00", "end": "2026-12-20T21:00:00+07:00", "gameIds": [5, 8]}
 ```
 
 Also: schema migrations and sample data (`cmd/migrate`), and a load tool
@@ -106,13 +170,26 @@ they reach the server.
   database cannot be used to log in. Logging out revokes the session.
 - A wrong email and a wrong password get the same answer and take the same
   time, so the login form does not reveal who has an account.
+- **Brute-force limits**, counted per attempt: 5 wrong passwords per email
+  and address, 10 per email from any address, 30 per address across all
+  emails (15 minutes each); sign-ups and password resets are limited per
+  address too. Over the limit the answer is 429 with `Retry-After`.
+- Sign-up, login and reset forms have a hidden **honeypot** field that
+  people never see; a bot that fills it is refused.
+- **Security headers** on every response: a Content-Security-Policy with
+  no inline scripts, `X-Frame-Options: DENY`, `nosniff` and a strict
+  referrer policy. Request bodies are capped at 1 MB.
 - A new account must enter a 6-digit code sent to its email before it can
-  book, so nobody can hold tables with made-up addresses. A code lasts 10
-  minutes, is used once and allows 5 wrong guesses; new codes are limited to
-  one a minute and five an hour so the site cannot flood someone's inbox.
+  book. A code lasts 10 minutes, is used once and allows 5 wrong guesses.
 - Go 1.25's `http.CrossOriginProtection` refuses POSTs that a browser sends
-  from another website.
+  from another website. Every SQL query uses parameters; templates escape
+  output.
 - Roles: `customer`, `staff`, `admin`. Sign-up always creates a customer.
+  Every change by staff or admins is written to an audit log in the same
+  transaction.
+
+The full review, with what is still open, is in
+[docs/security-review.md](docs/security-review.md) (Thai).
 
 ### Development accounts
 
@@ -187,17 +264,25 @@ needs a C compiler such as MinGW; on Linux and macOS it works as is.
 cmd/server/                HTTP server
 cmd/migrate/               apply migrations and load sample data
 cmd/rush/                  concurrent booking load tool
-internal/httpapi/          routes, cookies, permissions, JSON
-internal/auth/             accounts, password hashing, sessions, email codes, login limit
+internal/httpapi/          routes, pages, cookies, permissions, rate limits, security headers
+internal/auth/             accounts, password hashing, sessions, email codes, student status
+internal/booking/          booking rules, prices, games, extending time, shop settings, reports
+internal/payment/          cash at the counter, refunds, and the switched-off deposit with its demo provider and webhooks
+internal/audit/            the audit log
 internal/mail/             sending email over SMTP
-internal/booking/          booking rules, in-memory stores and PostgresStore
 internal/database/         connection pool, goose migrations, seeding
 internal/database/dbtest/  a fresh database for each test
 db/migrations/             SQL schema, one numbered file per change
-db/seed/                   sample data for development
-web/                       static page (to be replaced by Go templates + htmx)
-docs/                      database design and roadmap
+db/seed/                   sample data for development (tables, hours, 10 games, test accounts)
+web/templates/             Go templates, one per page, plus layout.html
+web/static/                CSS, site.js, the hero picture and game covers
+docs/                      database design, roadmap and security review
 ```
+
+Game cover pictures come from Wikipedia and Wikimedia Commons. They are
+copyrighted by each game's publisher (Codenames: photo by JIP, CC BY-SA
+3.0) and are used here only for this non-commercial learning demo; each
+game's page shows its credit.
 
 ## License
 
