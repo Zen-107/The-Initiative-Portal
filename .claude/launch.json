@@ -7,7 +7,9 @@
       "runtimeArgs": ["run", "./cmd/server"],
       "env": {
         "DATABASE_URL": "postgres://postgres:test@127.0.0.1:55432/portal_dev?sslmode=disable",
-        "PORT": "18080"
+        "PORT": "18080",
+        "SMTP_ADDR": "127.0.0.1:1025",
+        "SMTP_FROM": "The Initiative Portal <no-reply@portal.test>"
       },
       "port": 18080
     }
