@@ -19,7 +19,8 @@ type Purpose string
 
 const (
 	PurposeVerifyEmail   Purpose = "verify_email"
-	PurposeVerifyStudent Purpose = "verify_student" // used once student pricing is built
+	PurposeVerifyStudent Purpose = "verify_student"
+	PurposeResetPassword Purpose = "reset_password"
 )
 
 // Rules for email codes.
@@ -117,49 +118,51 @@ func (st *Store) IssueCode(ctx context.Context, userID int64, purpose Purpose, e
 }
 
 // useCode checks code against the newest unused code for userID and
-// purpose, inside tx. A wrong guess is counted even though the caller's
-// work fails, so it is saved on its own before returning.
-func useCode(ctx context.Context, tx pgx.Tx, userID int64, purpose Purpose, code string) error {
+// purpose, inside tx, and returns the address the code was sent to. A wrong
+// guess is counted even though the caller's work fails, so it is saved on
+// its own before returning.
+func useCode(ctx context.Context, tx pgx.Tx, userID int64, purpose Purpose, code string) (string, error) {
 	var id int64
 	var hash []byte
 	var attempts int
 	var expires time.Time
+	var email string
 	// FOR UPDATE: two guesses sent at once wait for each other, so both
 	// cannot read attempts = 4 and each get a fifth try.
 	err := tx.QueryRow(ctx, `
-		SELECT id, code_hash, attempts, expires_at
+		SELECT id, code_hash, attempts, expires_at, email::text
 		FROM email_codes
 		WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL
 		ORDER BY created_at DESC
 		LIMIT 1
 		FOR UPDATE`,
 		userID, purpose,
-	).Scan(&id, &hash, &attempts, &expires)
+	).Scan(&id, &hash, &attempts, &expires, &email)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrCodeExpired
+		return "", ErrCodeExpired
 	}
 	if err != nil {
-		return fmt.Errorf("read code: %w", err)
+		return "", fmt.Errorf("read code: %w", err)
 	}
 	if !time.Now().Before(expires) {
-		return ErrCodeExpired
+		return "", ErrCodeExpired
 	}
 	if attempts >= CodeMaxAttempts {
-		return ErrCodeTooManyTries
+		return "", ErrCodeTooManyTries
 	}
 
 	if subtle.ConstantTimeCompare(hashCode(strings.TrimSpace(code)), hash) != 1 {
 		if _, err := tx.Exec(ctx, `UPDATE email_codes SET attempts = attempts + 1 WHERE id = $1`, id); err != nil {
-			return err
+			return "", err
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return err
+			return "", err
 		}
-		return ErrCodeWrong
+		return "", ErrCodeWrong
 	}
 
 	_, err = tx.Exec(ctx, `UPDATE email_codes SET used_at = now() WHERE id = $1`, id)
-	return err
+	return email, err
 }
 
 // VerifyEmail marks the user's email as verified when code is right.
@@ -170,7 +173,7 @@ func (st *Store) VerifyEmail(ctx context.Context, userID int64, code string) (Us
 	}
 	defer tx.Rollback(ctx)
 
-	if err := useCode(ctx, tx, userID, PurposeVerifyEmail, code); err != nil {
+	if _, err := useCode(ctx, tx, userID, PurposeVerifyEmail, code); err != nil {
 		return User{}, err
 	}
 	var u User

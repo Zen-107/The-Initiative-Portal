@@ -54,15 +54,25 @@ type User struct {
 	Role          Role      `json:"role"`
 	EmailVerified bool      `json:"emailVerified"`
 	CreatedAt     time.Time `json:"createdAt"`
+	// StudentUntil is when the student price stops applying; nil if the
+	// account never verified a university email.
+	StudentEmail string     `json:"studentEmail,omitempty"`
+	StudentUntil *time.Time `json:"studentUntil,omitempty"`
+}
+
+// IsStudent reports whether the account may claim the student price now.
+func (u User) IsStudent() bool {
+	return u.StudentUntil != nil && time.Now().Before(*u.StudentUntil)
 }
 
 // userColumns and fields go together: every query that returns a User
 // selects these columns, from users aliased as u, and scans them with fields.
 const userColumns = `u.id, u.email::text, u.display_name, COALESCE(u.phone, ''), u.role::text,
-	u.email_verified_at IS NOT NULL, u.created_at`
+	u.email_verified_at IS NOT NULL, u.created_at, COALESCE(u.student_email::text, ''), u.student_verified_until`
 
 func (u *User) fields() []any {
-	return []any{&u.ID, &u.Email, &u.DisplayName, &u.Phone, &u.Role, &u.EmailVerified, &u.CreatedAt}
+	return []any{&u.ID, &u.Email, &u.DisplayName, &u.Phone, &u.Role, &u.EmailVerified, &u.CreatedAt,
+		&u.StudentEmail, &u.StudentUntil}
 }
 
 type Store struct {

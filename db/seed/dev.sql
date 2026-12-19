@@ -22,6 +22,10 @@ FROM (VALUES
 JOIN zones z ON z.name = t.zone
 ON CONFLICT (code) DO NOTHING;
 
+-- Student price: 50 baht instead of 60, 75 instead of 90 in the VIP room.
+UPDATE game_tables SET student_price_per_person_hour = price_per_person_hour * 5 / 6
+WHERE student_price_per_person_hour IS NULL;
+
 -- Open 12:00 to 24:00 on weekdays, 10:00 to 24:00 at the weekend.
 -- '24:00' is a valid Postgres time and means end of day.
 INSERT INTO opening_hours (weekday, opens_at, closes_at) VALUES

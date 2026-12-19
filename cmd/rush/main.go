@@ -18,6 +18,8 @@ import (
 	"net/http/cookiejar"
 	"sync"
 	"time"
+
+	"github.com/Zen-107/The-Initiative-Portal/internal/booking"
 )
 
 func main() {
@@ -33,7 +35,8 @@ func main() {
 	logIn(client, *base, *email, *password)
 
 	url := fmt.Sprintf("%s/api/tables/%d/bookings", *base, *table)
-	body := `{"partySize":2,"start":"2026-12-20T18:00:00+07:00","end":"2026-12-20T21:00:00+07:00"}`
+	day := time.Now().In(booking.Bangkok).AddDate(0, 0, 7).Format("2006-01-02")
+	body := `{"partySize":2,"start":"` + day + `T18:00:00+07:00","end":"` + day + `T21:00:00+07:00"}`
 
 	var mu sync.Mutex
 	counts := map[int]int{}

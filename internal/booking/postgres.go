@@ -21,12 +21,14 @@ const DepositPercent = 20
 // EXCLUDE constraint, here bookings_no_overlap.
 const pgExclusionViolation = "23P01"
 
-// Price returns the total and the deposit in satang. Time is counted in whole
-// minutes and any fraction of a satang is dropped, so the shop never charges
-// more than the posted rate.
-func Price(perPersonHour int64, partySize int, start, end time.Time) (total, deposit int64) {
+// Price returns the total and the deposit in satang. students of the party
+// pay studentRate, the rest pay rate, both per person per hour. Time is
+// counted in whole minutes and any fraction of a satang is dropped, so the
+// shop never charges more than the posted rate.
+func Price(rate, studentRate int64, partySize, students int, start, end time.Time) (total, deposit int64) {
 	minutes := int64(end.Sub(start) / time.Minute)
-	total = perPersonHour * int64(partySize) * minutes / 60
+	perHour := rate*int64(partySize-students) + studentRate*int64(students)
+	total = perHour * minutes / 60
 	deposit = total * DepositPercent / 100
 	return total, deposit
 }
@@ -69,15 +71,16 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	// we commit. It is the weakest lock that does that: it still lets other
 	// transactions read the row and insert rows whose foreign key points at
 	// it, which FOR UPDATE would block.
-	var price int64
+	var price, studentPrice int64
 	var minSeats, maxSeats int
 	err = tx.QueryRow(ctx, `
-		SELECT price_per_person_hour, min_seats, max_seats
+		SELECT price_per_person_hour, COALESCE(student_price_per_person_hour, price_per_person_hour),
+		       min_seats, max_seats
 		FROM game_tables
 		WHERE id = $1 AND is_active
 		FOR NO KEY UPDATE`,
 		req.TableID,
-	).Scan(&price, &minSeats, &maxSeats)
+	).Scan(&price, &studentPrice, &minSeats, &maxSeats)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Booking{}, ErrTableNotFound
 	}
@@ -87,13 +90,27 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	if req.PartySize < minSeats || req.PartySize > maxSeats {
 		return Booking{}, ErrPartySize
 	}
+	if err := checkTime(req.Start, req.End, time.Now()); err != nil {
+		return Booking{}, err
+	}
+	if err := checkShopOpen(ctx, tx, req.Start, req.End); err != nil {
+		return Booking{}, err
+	}
 
-	total, deposit := Price(price, req.PartySize, req.Start, req.End)
+	// Holds that ran out still sit in the exclusion constraint until the
+	// background job marks them expired. Expire this table's now, while we
+	// hold its lock, so a customer is never refused because of a dead hold.
+	if _, err := tx.Exec(ctx, expireHoldsSQL+` AND table_id = $1`+expireHoldsAudit, req.TableID); err != nil {
+		return Booking{}, fmt.Errorf("expire old holds: %w", err)
+	}
+
+	total, deposit := Price(price, studentPrice, req.PartySize, req.StudentCount, req.Start, req.End)
 	b := Booking{
 		UserID:        req.UserID,
 		TableID:       req.TableID,
 		Name:          req.Name,
 		PartySize:     req.PartySize,
+		StudentCount:  req.StudentCount,
 		Start:         req.Start,
 		End:           req.End,
 		TotalAmount:   total,
@@ -113,12 +130,12 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	// ends at 18:00 does not clash with one that starts at 18:00.
 	err = tx.QueryRow(ctx, `
 		INSERT INTO bookings
-			(table_id, user_id, guest_name, party_size, period, status, hold_expires_at, total_amount, deposit_amount)
+			(table_id, user_id, guest_name, party_size, student_count, period, status, hold_expires_at, total_amount, deposit_amount)
 		VALUES
-			($1, $2, $3, $4, tstzrange($5, $6, '[)'), 'pending_payment', now() + make_interval(secs => $7), $8, $9)
-		RETURNING id, status::text`,
-		req.TableID, userID, guestName, req.PartySize, req.Start, req.End, HoldFor.Seconds(), total, deposit,
-	).Scan(&b.ID, &b.Status)
+			($1, $2, $3, $4, $5, tstzrange($6, $7, '[)'), 'pending_payment', now() + make_interval(secs => $8), $9, $10)
+		RETURNING id, status::text, hold_expires_at, created_at`,
+		req.TableID, userID, guestName, req.PartySize, req.StudentCount, req.Start, req.End, HoldFor.Seconds(), total, deposit,
+	).Scan(&b.ID, &b.Status, &b.HoldExpiresAt, &b.CreatedAt)
 
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == pgExclusionViolation {
@@ -130,15 +147,24 @@ func (s *PostgresStore) Book(ctx context.Context, req Request) (Booking, error) 
 	if err := tx.Commit(ctx); err != nil {
 		return Booking{}, fmt.Errorf("commit booking: %w", err)
 	}
+	// Read it back for the fields the database fills in, such as the
+	// account's display name and the table code.
+	if full, err := s.Get(ctx, b.ID); err == nil {
+		return full, nil
+	}
 	return b, nil
 }
 
 // selectBookings is the shared start of every query that reads bookings.
 // The name shown is the guest name, or the account's display name.
 const selectBookings = `
-	SELECT b.id, b.table_id, COALESCE(b.user_id, 0), COALESCE(b.guest_name, u.display_name), b.party_size,
-	       lower(b.period), upper(b.period), b.status::text, b.total_amount, b.deposit_amount
+	SELECT b.id, b.table_id, t.code, COALESCE(b.user_id, 0), COALESCE(b.guest_name, u.display_name), b.party_size,
+	       b.student_count, lower(b.period), upper(b.period), b.status::text, b.hold_expires_at,
+	       b.total_amount, b.deposit_amount, b.created_at,
+	       COALESCE((SELECT sum(CASE WHEN p.kind = 'refund' THEN -p.amount ELSE p.amount END)
+	                 FROM payments p WHERE p.booking_id = b.id AND p.status = 'succeeded'), 0)
 	FROM bookings b
+	JOIN game_tables t ON t.id = b.table_id
 	LEFT JOIN users u ON u.id = b.user_id`
 
 func (s *PostgresStore) query(ctx context.Context, sql string, args ...any) ([]Booking, error) {
@@ -148,8 +174,9 @@ func (s *PostgresStore) query(ctx context.Context, sql string, args ...any) ([]B
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Booking, error) {
 		var b Booking
-		err := row.Scan(&b.ID, &b.TableID, &b.UserID, &b.Name, &b.PartySize,
-			&b.Start, &b.End, &b.Status, &b.TotalAmount, &b.DepositAmount)
+		err := row.Scan(&b.ID, &b.TableID, &b.TableCode, &b.UserID, &b.Name, &b.PartySize,
+			&b.StudentCount, &b.Start, &b.End, &b.Status, &b.HoldExpiresAt,
+			&b.TotalAmount, &b.DepositAmount, &b.CreatedAt, &b.PaidAmount)
 		return b, err
 	})
 	if list == nil {
@@ -183,6 +210,75 @@ func (s *PostgresStore) ListByUser(ctx context.Context, userID int64) ([]Booking
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list bookings for user %d: %w", userID, err)
+	}
+	return list, nil
+}
+
+// expireHoldsSQL marks unpaid bookings whose hold has run out as expired
+// and logs each one as done by the system. Callers may add conditions
+// between the two parts.
+const expireHoldsSQL = `
+	WITH expired AS (
+		UPDATE bookings SET status = 'expired', updated_at = now()
+		WHERE status = 'pending_payment' AND hold_expires_at < now()`
+const expireHoldsAudit = `
+		RETURNING id
+	)
+	INSERT INTO audit_logs (action, entity, entity_id, after)
+	SELECT 'booking.expire', 'booking', id, '{"status":"expired"}' FROM expired`
+
+// Pool gives read access to the database for reports that span packages.
+func (s *PostgresStore) Pool() *pgxpool.Pool { return s.pool }
+
+// ExpireHolds releases every table whose hold ran out. It is safe to run
+// from many servers at once: a booking can only be expired once.
+func (s *PostgresStore) ExpireHolds(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, expireHoldsSQL+expireHoldsAudit)
+	if err != nil {
+		return 0, fmt.Errorf("expire holds: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// RunExpiry calls ExpireHolds every interval until ctx is cancelled.
+func (s *PostgresStore) RunExpiry(ctx context.Context, every time.Duration, logf func(string, ...any)) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			n, err := s.ExpireHolds(ctx)
+			if err != nil && ctx.Err() == nil {
+				logf("expire holds: %v", err)
+			} else if n > 0 {
+				logf("released %d unpaid bookings", n)
+			}
+		}
+	}
+}
+
+// Get returns one booking.
+func (s *PostgresStore) Get(ctx context.Context, id int64) (Booking, error) {
+	list, err := s.query(ctx, selectBookings+` WHERE b.id = $1`, id)
+	if err != nil {
+		return Booking{}, fmt.Errorf("get booking %d: %w", id, err)
+	}
+	if len(list) == 0 {
+		return Booking{}, ErrNotFound
+	}
+	return list[0], nil
+}
+
+// ListBetween returns every booking that overlaps [from, to), for the staff
+// timeline, earliest first.
+func (s *PostgresStore) ListBetween(ctx context.Context, from, to time.Time) ([]Booking, error) {
+	list, err := s.query(ctx, selectBookings+`
+		WHERE b.period && tstzrange($1, $2, '[)')
+		ORDER BY t.code, lower(b.period)`, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("list bookings: %w", err)
 	}
 	return list, nil
 }

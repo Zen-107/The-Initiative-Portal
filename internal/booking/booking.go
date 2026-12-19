@@ -33,6 +33,9 @@ var ErrPartySize = errors.New("party size does not fit this table")
 // ErrTableNotFound means there is no active table with that id.
 var ErrTableNotFound = errors.New("table not found")
 
+// ErrNotFound means there is no booking with that id.
+var ErrNotFound = errors.New("booking not found")
+
 // Request is what a customer asks for.
 type Request struct {
 	TableID int
@@ -41,8 +44,10 @@ type Request struct {
 	UserID    int64
 	Name      string
 	PartySize int
-	Start     time.Time
-	End       time.Time
+	// StudentCount is how many of the party pay the student price.
+	StudentCount int
+	Start        time.Time
+	End          time.Time
 }
 
 // check holds the rules every store applies before touching its storage.
@@ -53,6 +58,9 @@ func (r Request) check() error {
 	if r.PartySize < 1 {
 		return ErrPartySize
 	}
+	if r.StudentCount < 0 || r.StudentCount > r.PartySize {
+		return &RuleError{"the number of students must be between 0 and the party size"}
+	}
 	return nil
 }
 
@@ -60,6 +68,11 @@ func (r Request) check() error {
 const (
 	StatusPendingPayment = "pending_payment"
 	StatusConfirmed      = "confirmed"
+	StatusCheckedIn      = "checked_in"
+	StatusCompleted      = "completed"
+	StatusCancelled      = "cancelled"
+	StatusNoShow         = "no_show"
+	StatusExpired        = "expired"
 )
 
 type Booking struct {
@@ -74,6 +87,12 @@ type Booking struct {
 	// Money in satang (100 satang = 1 baht). The in-memory stores leave these at 0.
 	TotalAmount   int64 `json:"totalAmount"`
 	DepositAmount int64 `json:"depositAmount"`
+	// PaidAmount is what has been paid so far, after refunds.
+	PaidAmount    int64      `json:"paidAmount"`
+	StudentCount  int        `json:"studentCount"`
+	TableCode     string     `json:"tableCode,omitempty"`
+	HoldExpiresAt *time.Time `json:"holdExpiresAt,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 // Overlaps reports whether two time ranges share any moment.
