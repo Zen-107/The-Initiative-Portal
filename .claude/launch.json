@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "portal-dev",
+      "runtimeExecutable": "go",
+      "runtimeArgs": ["run", "./cmd/server"],
+      "env": {
+        "DATABASE_URL": "postgres://postgres:test@127.0.0.1:55432/portal_dev?sslmode=disable",
+        "PORT": "18080"
+      },
+      "port": 18080
+    }
+  ]
+}
