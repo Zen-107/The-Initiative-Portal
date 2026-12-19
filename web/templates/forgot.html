@@ -1,0 +1,34 @@
+{{define "content"}}
+<div class="narrow">
+<h1>ลืมรหัสผ่าน</h1>
+{{if not .Sent}}
+<p class="lead">ใส่อีเมลที่ใช้สมัคร เราจะส่งรหัส 6 หลักไปให้ แล้วใช้รหัสนั้นตั้งรหัสผ่านใหม่</p>
+<form class="parchment" method="post" action="/forgot">
+  <div class="field">
+    <label for="email">อีเมล</label>
+    <input id="email" type="email" name="email" autocomplete="email" placeholder="name@example.com" required>
+  </div>
+  <button class="btn-primary" type="submit">ส่งรหัส</button>
+</form>
+{{else}}
+<p class="lead">กรอกรหัส 6 หลักจากอีเมล แล้วตั้งรหัสผ่านใหม่ หลังตั้งเสร็จเครื่องอื่นที่เคยเข้าไว้จะถูกออกจากระบบ</p>
+<form class="parchment" method="post" action="/reset">
+  <div class="field">
+    <label for="email">อีเมล</label>
+    <input id="email" type="email" name="email" value="{{.Email}}" required>
+  </div>
+  <div class="field">
+    <label for="code">รหัส 6 หลัก</label>
+    <input id="code" class="code-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+  </div>
+  <div class="field">
+    <label for="password">รหัสผ่านใหม่</label>
+    <input id="password" type="password" name="password" minlength="8" autocomplete="new-password" required>
+    <span class="hint">อย่างน้อย 8 ตัวอักษร</span>
+  </div>
+  <button class="btn-primary" type="submit">ตั้งรหัสผ่านใหม่</button>
+</form>
+<p><a href="/forgot">ขอรหัสใหม่อีกครั้ง</a></p>
+{{end}}
+</div>
+{{end}}

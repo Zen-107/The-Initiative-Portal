@@ -1,0 +1,71 @@
+{{define "content"}}
+<h1>จัดการร้าน</h1>
+<p class="lead">แก้โต๊ะและราคา ตั้งเวลาเปิดปิดของแต่ละวัน และเพิ่มวันปิดพิเศษ ราคาที่แก้จะใช้กับการจองใหม่เท่านั้น</p>
+{{template "staffnav" .}}
+
+<h2>โต๊ะ</h2>
+<p class="muted">ราคาเป็นบาทต่อคนต่อชั่วโมง โต๊ะที่ไม่ติ๊ก "เปิดให้จอง" จะไม่แสดงให้ลูกค้าเห็น แต่การจองเดิมยังอยู่</p>
+{{range .Tables}}
+<form class="card" method="post" action="/admin/tables/{{.ID}}">
+  <div class="fields">
+    <div class="field"><label>รหัสโต๊ะ</label><input name="code" value="{{.Code}}" required></div>
+    <div class="field"><label>โซน</label><input name="zone" value="{{.Zone}}"></div>
+    <div class="field"><label>คนน้อยสุด</label><input type="number" name="minSeats" value="{{.MinSeats}}" min="1"></div>
+    <div class="field"><label>คนมากสุด</label><input type="number" name="maxSeats" value="{{.MaxSeats}}" min="1"></div>
+    <div class="field"><label>ราคาปกติ (บาท)</label><input name="price" inputmode="decimal" value="{{satangBaht .Price}}"></div>
+    <div class="field"><label>ราคานักศึกษา (บาท)</label><input name="studentPrice" inputmode="decimal" value="{{satangBaht .StudentPrice}}"></div>
+  </div>
+  <div class="row">
+    <label class="row" style="font-weight:400;margin:0;gap:.4rem"><input type="checkbox" name="active" {{if .Active}}checked{{end}} style="width:auto;min-height:0"> เปิดให้จอง</label>
+    <button class="btn-small" type="submit">บันทึกโต๊ะ {{.Code}}</button>
+  </div>
+</form>
+{{end}}
+<form class="card" method="post" action="/admin/tables">
+  <h3>เพิ่มโต๊ะใหม่</h3>
+  <div class="fields">
+    <div class="field"><label for="n-code">รหัสโต๊ะ</label><input id="n-code" name="code" placeholder="เช่น C1" required></div>
+    <div class="field"><label for="n-zone">โซน</label><input id="n-zone" name="zone" placeholder="เช่น ชั้น 2"></div>
+    <div class="field"><label for="n-min">คนน้อยสุด</label><input id="n-min" type="number" name="minSeats" value="2" min="1"></div>
+    <div class="field"><label for="n-max">คนมากสุด</label><input id="n-max" type="number" name="maxSeats" value="4" min="1"></div>
+    <div class="field"><label for="n-price">ราคาปกติ (บาท)</label><input id="n-price" name="price" inputmode="decimal" value="60"></div>
+    <div class="field"><label for="n-sprice">ราคานักศึกษา (บาท)</label><input id="n-sprice" name="studentPrice" inputmode="decimal" value="50"></div>
+  </div>
+  <input type="hidden" name="active" value="on">
+  <button class="btn-primary" type="submit">เพิ่มโต๊ะ</button>
+</form>
+
+<h2>เวลาเปิดร้าน</h2>
+<form class="card" method="post" action="/admin/hours">
+  <p class="muted">ใส่เวลาเป็นต้นชั่วโมงหรือครึ่งชั่วโมง ปิดเที่ยงคืนใส่ 24:00 ถ้าเวลาปิดน้อยกว่าเวลาเปิด หมายถึงปิดหลังเที่ยงคืนของวันถัดไป</p>
+  {{range .Week}}
+  <div class="row" style="margin-bottom:.5rem">
+    <label class="row" style="font-weight:400;margin:0;gap:.4rem;min-width:9rem"><input type="checkbox" name="open{{.Day}}" {{if .Open}}checked{{end}} style="width:auto;min-height:0"> {{weekday .Day}}</label>
+    <input name="opens{{.Day}}" value="{{.Opens}}" aria-label="เวลาเปิด{{weekday .Day}}" style="width:6rem"> ถึง
+    <input name="closes{{.Day}}" value="{{.Closes}}" aria-label="เวลาปิด{{weekday .Day}}" style="width:6rem">
+  </div>
+  {{end}}
+  <button class="btn-primary" type="submit">บันทึกเวลาเปิดร้าน</button>
+</form>
+
+<h2>วันปิดพิเศษ</h2>
+<div class="card">
+  {{if .Closures}}
+  <ul>
+  {{range .Closures}}
+    <li class="row">{{daytime .Start}} ถึง {{daytime .End}}{{with .Reason}} ({{.}}){{end}}
+      <form method="post" action="/admin/closures/{{.ID}}/delete"><button class="btn-small btn-danger">ลบวันปิดนี้</button></form></li>
+  {{end}}
+  </ul>
+  {{else}}<p>ยังไม่มีวันปิดพิเศษ</p>{{end}}
+  <form method="post" action="/admin/closures">
+    <div class="fields">
+      <div class="field"><label for="c-start">ปิดตั้งแต่</label><input id="c-start" type="datetime-local" name="start" required></div>
+      <div class="field"><label for="c-end">ถึง</label><input id="c-end" type="datetime-local" name="end" required></div>
+      <div class="field"><label for="c-reason">เหตุผล</label><input id="c-reason" name="reason" placeholder="เช่น ปิดปรับปรุงร้าน"></div>
+    </div>
+    <button type="submit">เพิ่มวันปิดพิเศษ</button>
+    <span class="hint">การจองที่มีอยู่แล้วในช่วงนี้จะไม่ถูกยกเลิกเอง ดูในตารางรายวันแล้วติดต่อลูกค้า</span>
+  </form>
+</div>
+{{end}}

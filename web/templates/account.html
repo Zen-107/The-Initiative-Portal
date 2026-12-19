@@ -1,0 +1,47 @@
+{{define "content"}}
+<div class="narrow">
+<h1>บัญชีของฉัน</h1>
+<p class="lead">ดูข้อมูลบัญชี และยืนยันสถานะนักศึกษาเพื่อรับราคานักศึกษา</p>
+<div class="parchment">
+  <dl class="facts">
+    <dt>ชื่อ</dt><dd>{{.User.DisplayName}}</dd>
+    <dt>อีเมล</dt><dd>{{.User.Email}} {{if .User.EmailVerified}}<span class="status status-good">ยืนยันแล้ว</span>{{else}}<a href="/verify">ยังไม่ยืนยัน กดเพื่อยืนยัน</a>{{end}}</dd>
+    {{with .User.Phone}}<dt>เบอร์โทร</dt><dd>{{.}}</dd>{{end}}
+    <dt>ประเภทบัญชี</dt><dd>{{role .User.Role}}</dd>
+  </dl>
+</div>
+
+<h2>ราคานักศึกษา</h2>
+{{if .User.IsStudent}}
+<div class="card">
+  <p>ยืนยันแล้วด้วย {{.User.StudentEmail}} ใช้ราคานักศึกษาได้ถึง {{with .User.StudentUntil}}{{date .}}{{end}}</p>
+  <p class="muted" style="margin:0">เมื่อครบกำหนดให้ยืนยันใหม่ด้วยอีเมลเดิม พนักงานจะขอดูบัตรนักศึกษาตอนมาถึงร้าน</p>
+</div>
+{{else}}
+<div class="card">
+  <p>ใส่อีเมลมหาวิทยาลัยที่ลงท้ายด้วย .ac.th เราจะส่งรหัสไปที่อีเมลนั้น พอยืนยันแล้วจะได้ราคานักศึกษา 1 ปี ไม่ต้องอัปโหลดรูปบัตร</p>
+  <form method="post" action="/account/student">
+    <div class="field">
+      <label for="studentEmail">อีเมลมหาวิทยาลัย</label>
+      <input id="studentEmail" type="email" name="studentEmail" value="{{.StudentEmail}}" placeholder="เช่น 6512345@student.chula.ac.th" required>
+    </div>
+    <button type="submit">ส่งรหัสไปที่อีเมลมหาวิทยาลัย</button>
+  </form>
+  {{if .StudentSent}}
+  <form method="post" action="/account/student/verify" style="margin-top:1.25rem">
+    <div class="field">
+      <label for="code">รหัส 6 หลักจากอีเมลมหาวิทยาลัย</label>
+      <input id="code" class="code-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+    </div>
+    <button class="btn-primary" type="submit">ยืนยันสถานะนักศึกษา</button>
+  </form>
+  {{end}}
+</div>
+{{end}}
+</div>
+<h2>ออกจากระบบ</h2>
+<form class="card" method="post" action="/logout">
+  <p>ออกจากระบบบนเครื่องนี้ ครั้งหน้าต้องใส่อีเมลและรหัสผ่านใหม่</p>
+  <button class="btn-secondary" type="submit">ออกจากระบบ</button>
+</form>
+{{end}}

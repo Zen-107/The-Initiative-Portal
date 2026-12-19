@@ -1,0 +1,37 @@
+{{define "content"}}
+<h1>รายงานรายได้และการใช้โต๊ะ</h1>
+<p class="lead">เลือกช่วงวันที่ แล้วดูเงินเข้า เงินคืน และว่าโต๊ะถูกใช้ไปกี่เปอร์เซ็นต์ของเวลาที่ร้านเปิด</p>
+{{template "staffnav" .}}
+<form class="row" method="get" action="/admin/report" style="margin-bottom:1rem">
+  <label for="from" style="margin:0">ตั้งแต่</label><input id="from" type="date" name="from" value="{{.From}}" style="width:auto">
+  <label for="to" style="margin:0">ถึง</label><input id="to" type="date" name="to" value="{{.To}}" style="width:auto">
+  <button class="btn-small" type="submit">ดูรายงาน</button>
+</form>
+
+<div class="tiles">
+  <div class="tile"><div class="label">เงินเข้า</div><div class="value">{{baht .Sum.Collected}}</div><div class="how">รวมมัดจำและเงินส่วนที่เหลือที่จ่ายสำเร็จในช่วงนี้ ทั้งโอนและเงินสด</div></div>
+  <div class="tile"><div class="label">เงินคืน</div><div class="value">{{baht .Sum.Refunded}}</div><div class="how">รวมเงินที่คืนลูกค้าสำเร็จในช่วงนี้</div></div>
+  <div class="tile"><div class="label">รายได้สุทธิ</div><div class="value">{{baht .Sum.Net}}</div><div class="how">เงินเข้าลบเงินคืน</div></div>
+  <div class="tile"><div class="label">อัตราการใช้โต๊ะ</div><div class="value">{{percent .Sum.Utilization}}</div><div class="how">ชั่วโมงที่โต๊ะถูกจอง {{hoursf .Sum.BookedHours}} หารด้วยชั่วโมงเปิดร้านคูณจำนวนโต๊ะ {{hoursf .Sum.OpenTableHours}}</div></div>
+</div>
+<p class="muted">นับเฉพาะการจองที่ยืนยันแล้ว มาถึงแล้ว หรือเสร็จแล้ว วันปิดพิเศษยังไม่ถูกหักออกจากชั่วโมงเปิดร้าน เงินนับตามวันที่จ่ายจริง ไม่ใช่วันที่มาใช้โต๊ะ</p>
+
+<div class="table-wrap">
+<table class="stack">
+  <thead><tr><th>วันที่</th><th class="num">เงินเข้า</th><th class="num">เงินคืน</th><th class="num">สุทธิ</th><th class="num">การจอง</th><th class="num">ชั่วโมงที่ใช้ / เปิด</th><th class="num">ใช้โต๊ะ</th></tr></thead>
+  <tbody>
+  {{range .Days}}
+  <tr>
+    <td data-label="วันที่">{{.Date}}</td>
+    <td class="num" data-label="เงินเข้า">{{baht .Collected}}</td>
+    <td class="num" data-label="เงินคืน">{{baht .Refunded}}</td>
+    <td class="num" data-label="สุทธิ">{{baht .Net}}</td>
+    <td class="num" data-label="การจอง">{{.Bookings}}</td>
+    <td class="num" data-label="ชั่วโมงที่ใช้ / เปิด">{{hoursf .BookedHours}} / {{hoursf .OpenTableHours}}</td>
+    <td class="num" data-label="ใช้โต๊ะ">{{percent .Utilization}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}

@@ -1,0 +1,30 @@
+{{define "content"}}
+<div class="page-head">
+  <h1><svg class="icon"><use href="#i-ticket"/></svg>การจองของฉัน</h1>
+  <p class="lead" style="margin:0">กดที่การจองเพื่อดูรายละเอียด จ่ายมัดจำ หรือยกเลิก</p>
+</div>
+{{if .Bookings}}
+<div class="grid">
+  {{range .Bookings}}
+  <a class="parchment table-card" href="/bookings/{{.ID}}" style="text-decoration:none">
+    <div class="row" style="justify-content:space-between">
+      <span class="code">โต๊ะ {{.TableCode}}</span>
+      <span class="status {{if eq .Status "confirmed" "checked_in" "completed"}}status-good{{else if eq .Status "pending_payment"}}status-warn{{else}}status-bad{{end}}">{{status .Status}}</span>
+    </div>
+    <div style="font-family:var(--heading)">{{date .Start}}</div>
+    <div class="meta">
+      <span><svg class="icon"><use href="#i-clock"/></svg>{{clock .Start}} ถึง {{clock .End}} น.</span>
+      <span><svg class="icon"><use href="#i-users"/></svg>{{.PartySize}} คน</span>
+    </div>
+    <div class="calc">ราคารวม {{baht .TotalAmount}} จ่ายแล้ว {{baht .PaidAmount}} การจองเลขที่ {{.ID}}</div>
+  </a>
+  {{end}}
+</div>
+{{else}}
+<div class="card empty">
+  <svg class="icon"><use href="#i-dice"/></svg>
+  <p>ยังไม่มีการจอง ลองหาโต๊ะว่างแล้วจองได้เลย</p>
+  <a class="btn btn-primary" href="/book">หาโต๊ะว่าง</a>
+</div>
+{{end}}
+{{end}}

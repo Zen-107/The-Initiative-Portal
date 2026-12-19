@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="narrow">
+<h1>ยืนยันอีเมล</h1>
+<p class="lead">เปิดอีเมลของ {{.User.Email}} แล้วกรอกรหัส 6 หลักที่เราส่งไป รหัสใช้ได้ 10 นาที</p>
+<form class="parchment" method="post" action="/verify">
+  <div class="field">
+    <label for="code">รหัส 6 หลัก</label>
+    <input id="code" class="code-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+  </div>
+  <button class="btn-primary" type="submit">ยืนยันอีเมล</button>
+</form>
+<form class="card" method="post" action="/verify/resend" style="margin-top:1.25rem">
+  <p class="muted">ไม่ได้รับอีเมล ลองดูในโฟลเดอร์จดหมายขยะก่อน ถ้าไม่มีจริงให้ขอรหัสใหม่ (ขอได้ทุก 1 นาที)</p>
+  <button type="submit">ส่งรหัสใหม่</button>
+</form>
+</div>
+{{end}}

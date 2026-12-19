@@ -1,0 +1,83 @@
+{{define "content"}}
+<section class="hero">
+  {{template "bat" "b1"}}
+  {{template "bat" "b2"}}
+  <div class="hero-inner">
+    <h1>The Initiative Portal</h1>
+    <p>ร้านบอร์ดเกมยามค่ำคืน เลือกวันและเวลาที่จะมา ดูโต๊ะว่างพร้อมราคา แล้วจ่ายมัดจำ {{.Deposit}}% เพื่อจองที่นั่งไว้ได้เลย</p>
+    <div class="row">
+      <a class="btn btn-primary btn-big" href="/book"><svg class="icon"><use href="#i-dice"/></svg>หาโต๊ะว่าง</a>
+      <a class="btn btn-secondary btn-big" href="#tables"><svg class="icon"><use href="#i-coin"/></svg>ดูโต๊ะและราคา</a>
+    </div>
+  </div>
+</section>
+
+<div class="section-title">
+  <h2>จองง่าย <span class="accent-lime">3 ขั้นตอน</span></h2>
+  <p>ทำจากมือถือได้ทั้งหมด ไม่ต้องโทรมาร้าน</p>
+</div>
+<div class="steps">
+  <div class="card step">
+    <h3><svg class="icon"><use href="#i-calendar"/></svg>เลือกวันและเวลา</h3>
+    <p class="muted" style="margin:0">บอกว่าจะมากี่โมง อยู่กี่ชั่วโมง มากันกี่คน ระบบจะแสดงโต๊ะที่ว่างและนั่งพอดีทันที</p>
+  </div>
+  <div class="card step">
+    <h3><svg class="icon"><use href="#i-dice"/></svg>เลือกโต๊ะแล้วกดจอง</h3>
+    <p class="muted" style="margin:0">แต่ละโต๊ะบอกราคารวมและวิธีคิดไว้ชัด ๆ กดจองแล้วระบบกันโต๊ะไว้ให้ 15 นาที</p>
+  </div>
+  <div class="card step">
+    <h3><svg class="icon"><use href="#i-coin"/></svg>จ่ายมัดจำ {{.Deposit}}%</h3>
+    <p class="muted" style="margin:0">จ่ายผ่านพร้อมเพย์ การจองยืนยันทันที ส่วนที่เหลือจ่ายที่ร้านตอนมาเล่น</p>
+  </div>
+</div>
+
+<div class="section-title" id="tables">
+  <h2>โต๊ะและ<span class="accent-pink">ราคา</span></h2>
+  <p>ราคาต่อคนต่อชั่วโมง ราคารวมคือราคาต่อคนคูณจำนวนคนคูณจำนวนชั่วโมง</p>
+</div>
+<div class="grid">
+{{range .Tables}}
+  <div class="parchment table-card">
+    <div class="row" style="justify-content:space-between">
+      <span class="code">โต๊ะ {{.Code}}</span>
+      {{with .Zone}}<span class="zone">{{.}}</span>{{end}}
+    </div>
+    <div class="meta"><span><svg class="icon"><use href="#i-users"/></svg>นั่งได้ {{.MinSeats}} ถึง {{.MaxSeats}} คน</span></div>
+    <div class="price-big">{{baht .Price}} <small>ต่อคนต่อชั่วโมง</small></div>
+    <div class="muted">นักศึกษา {{baht .StudentPrice}} ต่อคนต่อชั่วโมง</div>
+  </div>
+{{else}}
+  <div class="card empty">ร้านยังไม่ได้เพิ่มโต๊ะ</div>
+{{end}}
+</div>
+<p class="muted" style="margin-top:1rem">ราคานักศึกษาใช้ได้เมื่อยืนยันอีเมลมหาวิทยาลัย (.ac.th) ในหน้าบัญชีแล้ว และพนักงานจะขอดูบัตรนักศึกษาที่หน้าร้าน</p>
+
+<div class="section-title">
+  <h2>เวลาเปิดร้านและ<span class="accent-lime">กติกา</span></h2>
+  <p>อ่านก่อนจองสักนิด จะได้ไม่พลาด</p>
+</div>
+<div class="grid">
+  <div class="parchment" style="padding:1.35rem">
+    <h3><svg class="icon"><use href="#i-clock"/></svg> เวลาเปิดร้าน</h3>
+    <dl class="hours">
+    {{range .Hours}}<dt>{{weekday .Weekday}}</dt><dd>{{minutes .Opens}} ถึง {{minutes .Closes}} น.</dd>{{end}}
+    </dl>
+    {{if .Closures}}
+      <h3 style="margin-top:1rem">วันปิดพิเศษ</h3>
+      <ul style="margin:0;padding-left:1.2rem">{{range .Closures}}<li>{{daytime .Start}} ถึง {{daytime .End}}{{with .Reason}} ({{.}}){{end}}</li>{{end}}</ul>
+    {{end}}
+  </div>
+  <div class="parchment" style="padding:1.35rem">
+    <h3><svg class="icon"><use href="#i-scroll"/></svg> กติกาการจอง</h3>
+    <p>จองได้ครั้งละ 1 ถึง 6 ชั่วโมง เริ่มที่ต้นชั่วโมงหรือครึ่งชั่วโมง และจองล่วงหน้าได้ไม่เกิน 60 วัน</p>
+    <p>หลังกดจอง ระบบกันโต๊ะไว้ให้ 15 นาที ถ้าไม่จ่ายมัดจำภายในเวลานี้ โต๊ะจะว่างให้คนอื่นจองต่อ</p>
+    <p style="margin:0">ยกเลิกก่อนเวลาเริ่มอย่างน้อย 24 ชั่วโมงได้เงินมัดจำคืนเต็มจำนวน ถ้ายกเลิกช้ากว่านั้นร้านขอเก็บมัดจำไว้</p>
+  </div>
+</div>
+
+<div class="section-title">
+  <h2>พร้อมทอยลูกเต๋าแล้วใช่ไหม</h2>
+  <p>เลือกเวลาแล้วดูว่าคืนนี้มีโต๊ะไหนว่าง</p>
+</div>
+<p style="text-align:center"><a class="btn btn-primary btn-big" href="/book"><svg class="icon"><use href="#i-dice"/></svg>หาโต๊ะว่าง</a></p>
+{{end}}

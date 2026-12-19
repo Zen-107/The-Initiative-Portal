@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,8 +45,10 @@ func (s *server) loadUser(next http.Handler) http.Handler {
 	})
 }
 
+type userHandler func(http.ResponseWriter, *http.Request, auth.User)
+
 // requireLogin answers 401 unless loadUser found a user.
-func (s *server) requireLogin(h func(http.ResponseWriter, *http.Request, auth.User)) http.Handler {
+func (s *server) requireLogin(h userHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := userFrom(r.Context())
 		if !ok {
@@ -54,6 +57,19 @@ func (s *server) requireLogin(h func(http.ResponseWriter, *http.Request, auth.Us
 		}
 		h(w, r, u)
 	})
+}
+
+// requireRole answers 401 when logged out and 403 when the role is not one of roles.
+func (s *server) requireRole(roles ...auth.Role) func(userHandler) http.Handler {
+	return func(h userHandler) http.Handler {
+		return s.requireLogin(func(w http.ResponseWriter, r *http.Request, u auth.User) {
+			if !slices.Contains(roles, u.Role) {
+				writeError(w, http.StatusForbidden, "your account is not allowed to do this")
+				return
+			}
+			h(w, r, u)
+		})
+	}
 }
 
 func (s *server) setCookie(w http.ResponseWriter, token string, expires time.Time) {
@@ -75,15 +91,74 @@ func (s *server) clearCookie(w http.ResponseWriter) {
 	})
 }
 
-func (s *server) startSession(w http.ResponseWriter, r *http.Request, u auth.User) bool {
-	token, expires, err := s.Users.NewSession(r.Context(), u.ID, r.UserAgent(), clientIP(r))
+func (s *server) startSession(w http.ResponseWriter, r *http.Request, u auth.User) error {
+	token, expires, err := s.Users.NewSession(r.Context(), u.ID, r.UserAgent(), s.clientIP(r))
 	if err != nil {
-		log.Printf("new session for user %d: %v", u.ID, err)
-		writeError(w, http.StatusInternalServerError, "could not log in")
-		return false
+		return err
 	}
 	s.setCookie(w, token, expires)
-	return true
+	return nil
+}
+
+// sendCode emails a 6-digit code. The code is in the subject too, so it
+// shows in the phone's notification without opening the mail.
+func (s *server) sendCode(ctx context.Context, to, name, code string, purpose auth.Purpose) error {
+	what := map[auth.Purpose]string{
+		auth.PurposeVerifyEmail:   "ยืนยันอีเมล",
+		auth.PurposeVerifyStudent: "ยืนยันสถานะนักศึกษา",
+		auth.PurposeResetPassword: "ตั้งรหัสผ่านใหม่",
+	}[purpose]
+	subject := "รหัส" + what + " " + code
+	body := "สวัสดีคุณ " + name + "\n\n" +
+		"รหัส" + what + "ของคุณคือ " + code + "\n\n" +
+		"นำรหัสนี้ไปกรอกในหน้าเว็บ รหัสใช้ได้ " + strconv.Itoa(int(auth.CodeLifetime.Minutes())) +
+		" นาที และใช้ได้ครั้งเดียว\n\n" +
+		"ถ้าคุณไม่ได้ขอรหัสนี้ ไม่ต้องทำอะไร ไม่มีใครทำรายการนี้ได้ถ้าไม่มีรหัส\n\n" +
+		"The Initiative Portal"
+	return s.Mailer.Send(ctx, to, subject, body)
+}
+
+func (s *server) sendVerifyCode(ctx context.Context, u auth.User) error {
+	code, err := s.Users.IssueCode(ctx, u.ID, auth.PurposeVerifyEmail, u.Email)
+	if err != nil {
+		return err
+	}
+	return s.sendCode(ctx, u.Email, u.DisplayName, code, auth.PurposeVerifyEmail)
+}
+
+// signUp creates the account, logs it in and emails the code. Pages and API share it.
+func (s *server) signUp(w http.ResponseWriter, r *http.Request, in auth.Signup) (auth.User, error) {
+	u, err := s.Users.Register(r.Context(), in)
+	if err != nil {
+		return auth.User{}, err
+	}
+	if err := s.startSession(w, r, u); err != nil {
+		return auth.User{}, err
+	}
+	// The account exists either way; the customer can ask for a new code.
+	if err := s.sendVerifyCode(r.Context(), u); err != nil {
+		log.Printf("send verification code to user %d: %v", u.ID, err)
+	}
+	return u, nil
+}
+
+// logIn checks the password under the login limit. wait is how long to
+// wait when there were too many wrong passwords.
+func (s *server) logIn(w http.ResponseWriter, r *http.Request, email, password string) (u auth.User, wait time.Duration, err error) {
+	key := strings.ToLower(strings.TrimSpace(email)) + "|" + s.clientIP(r)
+	if blocked, wait := s.logins.Blocked(key); blocked {
+		return auth.User{}, wait, nil
+	}
+	u, err = s.Users.Login(r.Context(), email, password)
+	if errors.Is(err, auth.ErrBadCredentials) {
+		s.logins.Fail(key)
+		return auth.User{}, 0, err
+	}
+	if err != nil {
+		return auth.User{}, 0, err
+	}
+	s.logins.Reset(key)
+	return u, 0, s.startSession(w, r, u)
 }
 
 func (s *server) register(w http.ResponseWriter, r *http.Request) {
@@ -96,91 +171,12 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	u, err := s.Users.Register(r.Context(), auth.Signup{
-		Email: req.Email, Password: req.Password, DisplayName: req.DisplayName, Phone: req.Phone,
-	})
-	var bad *auth.ValidationError
-	switch {
-	case errors.As(err, &bad):
-		writeError(w, http.StatusBadRequest, bad.Msg)
+	u, err := s.signUp(w, r, auth.Signup{Email: req.Email, Password: req.Password, DisplayName: req.DisplayName, Phone: req.Phone})
+	if err != nil {
+		fail(w, r, err)
 		return
-	case errors.Is(err, auth.ErrEmailTaken):
-		writeError(w, http.StatusConflict, err.Error())
-		return
-	case err != nil:
-		log.Printf("register: %v", err)
-		writeError(w, http.StatusInternalServerError, "could not create account")
-		return
-	}
-	// Signing up logs you in and emails a code. Booking stays closed until
-	// the code is entered, which proves the address belongs to this person.
-	if !s.startSession(w, r, u) {
-		return
-	}
-	if err := s.sendVerifyCode(r.Context(), u); err != nil {
-		// The account exists either way; the customer can press "resend".
-		log.Printf("send verification code to user %d: %v", u.ID, err)
 	}
 	writeJSON(w, http.StatusCreated, u)
-}
-
-func (s *server) sendVerifyCode(ctx context.Context, u auth.User) error {
-	code, err := s.Users.IssueCode(ctx, u.ID, auth.PurposeVerifyEmail, u.Email)
-	if err != nil {
-		return err
-	}
-	subject := "รหัสยืนยันอีเมล " + code
-	body := "สวัสดีคุณ " + u.DisplayName + "\n\n" +
-		"รหัสยืนยันอีเมลของคุณคือ " + code + "\n\n" +
-		"นำรหัสนี้ไปกรอกในหน้าเว็บเพื่อเริ่มจองโต๊ะได้ รหัสใช้ได้ " +
-		strconv.Itoa(int(auth.CodeLifetime.Minutes())) + " นาที และใช้ได้ครั้งเดียว\n\n" +
-		"ถ้าคุณไม่ได้สมัครสมาชิก ไม่ต้องทำอะไร ไม่มีใครใช้อีเมลนี้จองได้ถ้าไม่มีรหัสนี้\n\n" +
-		"The Initiative Portal"
-	return s.Mailer.Send(ctx, u.Email, subject, body)
-}
-
-func (s *server) verifyEmail(w http.ResponseWriter, r *http.Request, u auth.User) {
-	var req struct {
-		Code string `json:"code"`
-	}
-	if !readJSON(w, r, &req) {
-		return
-	}
-	if u.EmailVerified {
-		writeJSON(w, http.StatusOK, u)
-		return
-	}
-	verified, err := s.Users.VerifyEmail(r.Context(), u.ID, req.Code)
-	switch {
-	case errors.Is(err, auth.ErrCodeWrong):
-		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, auth.ErrCodeExpired), errors.Is(err, auth.ErrCodeTooManyTries):
-		writeError(w, http.StatusGone, err.Error())
-	case err != nil:
-		log.Printf("verify email for user %d: %v", u.ID, err)
-		writeError(w, http.StatusInternalServerError, "could not check the code")
-	default:
-		writeJSON(w, http.StatusOK, verified)
-	}
-}
-
-func (s *server) resendVerifyEmail(w http.ResponseWriter, r *http.Request, u auth.User) {
-	if u.EmailVerified {
-		writeError(w, http.StatusConflict, "this email is already verified")
-		return
-	}
-	err := s.sendVerifyCode(r.Context(), u)
-	var soon *auth.TooSoonError
-	switch {
-	case errors.As(err, &soon):
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(soon.Wait.Seconds()))))
-		writeError(w, http.StatusTooManyRequests, soon.Error())
-	case err != nil:
-		log.Printf("resend verification code to user %d: %v", u.ID, err)
-		writeError(w, http.StatusInternalServerError, "could not send the code")
-	default:
-		w.WriteHeader(http.StatusAccepted)
-	}
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
@@ -191,27 +187,16 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-
-	key := strings.ToLower(strings.TrimSpace(req.Email)) + "|" + clientIP(r)
-	if blocked, wait := s.logins.Blocked(key); blocked {
+	u, wait, err := s.logIn(w, r, req.Email, req.Password)
+	switch {
+	case wait > 0:
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		writeError(w, http.StatusTooManyRequests, "too many wrong passwords, try again later")
-		return
-	}
-
-	u, err := s.Users.Login(r.Context(), req.Email, req.Password)
-	if errors.Is(err, auth.ErrBadCredentials) {
-		s.logins.Fail(key)
+	case errors.Is(err, auth.ErrBadCredentials):
 		writeError(w, http.StatusUnauthorized, err.Error())
-		return
-	}
-	if err != nil {
-		log.Printf("login: %v", err)
-		writeError(w, http.StatusInternalServerError, "could not log in")
-		return
-	}
-	s.logins.Reset(key)
-	if s.startSession(w, r, u) {
+	case err != nil:
+		fail(w, r, err)
+	default:
 		writeJSON(w, http.StatusOK, u)
 	}
 }
@@ -227,5 +212,153 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) me(w http.ResponseWriter, r *http.Request, u auth.User) {
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *server) verifyEmail(w http.ResponseWriter, r *http.Request, u auth.User) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if u.EmailVerified {
+		writeJSON(w, http.StatusOK, u)
+		return
+	}
+	verified, err := s.Users.VerifyEmail(r.Context(), u.ID, req.Code)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, verified)
+}
+
+func (s *server) resendVerifyEmail(w http.ResponseWriter, r *http.Request, u auth.User) {
+	if u.EmailVerified {
+		writeError(w, http.StatusConflict, "this email is already verified")
+		return
+	}
+	if err := s.sendVerifyCode(r.Context(), u); err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// requestReset emails a reset code if the account exists. It never says
+// whether it does, so the form cannot be used to find out who has an
+// account. A code asked for too soon is quietly not sent, for the same reason.
+func (s *server) requestReset(ctx context.Context, email string) {
+	u, code, err := s.Users.StartPasswordReset(ctx, email)
+	if err != nil {
+		var tooSoon *auth.TooSoonError
+		if !errors.Is(err, auth.ErrNoAccount) && !errors.As(err, &tooSoon) {
+			log.Printf("password reset: %v", err)
+		}
+		return
+	}
+	if err := s.sendCode(ctx, u.Email, u.DisplayName, code, auth.PurposeResetPassword); err != nil {
+		log.Printf("send reset code to user %d: %v", u.ID, err)
+	}
+}
+
+func (s *server) forgotPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	s.requestReset(r.Context(), req.Email)
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"message": "if an account uses this email, a code is on its way",
+	})
+}
+
+// resetPassword sets the new password and logs the person in.
+func (s *server) resetPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email    string `json:"email"`
+		Code     string `json:"code"`
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	u, err := s.Users.ResetPassword(r.Context(), req.Email, req.Code, req.Password)
+	if err == nil {
+		err = s.startSession(w, r, u)
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *server) startStudentFor(ctx context.Context, u auth.User, studentEmail string) error {
+	code, err := s.Users.StartStudentVerification(ctx, u.ID, studentEmail)
+	if err != nil {
+		return err
+	}
+	return s.sendCode(ctx, strings.ToLower(strings.TrimSpace(studentEmail)), u.DisplayName, code, auth.PurposeVerifyStudent)
+}
+
+func (s *server) startStudent(w http.ResponseWriter, r *http.Request, u auth.User) {
+	var req struct {
+		StudentEmail string `json:"studentEmail"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := s.startStudentFor(r.Context(), u, req.StudentEmail); err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *server) verifyStudent(w http.ResponseWriter, r *http.Request, u auth.User) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	got, err := s.Users.VerifyStudent(r.Context(), u.ID, req.Code)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, got)
+}
+
+func (s *server) listUsers(w http.ResponseWriter, r *http.Request, _ auth.User) {
+	list, err := s.Users.ListUsers(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *server) setRole(w http.ResponseWriter, r *http.Request, admin auth.User) {
+	id, ok := pathID(r)
+	if !ok {
+		badID(w)
+		return
+	}
+	var req struct {
+		Role auth.Role `json:"role"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	u, err := s.Users.SetRole(r.Context(), admin.ID, int64(id), req.Role)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, u)
 }

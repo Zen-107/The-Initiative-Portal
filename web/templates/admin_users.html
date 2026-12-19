@@ -1,0 +1,36 @@
+{{define "content"}}
+<h1>ผู้ใช้และสิทธิ์</h1>
+<p class="lead">ค้นหาผู้ใช้ด้วยชื่อหรืออีเมล แล้วเปลี่ยนสิทธิ์ได้ คนที่ถูกเปลี่ยนสิทธิ์จะถูกออกจากระบบเพื่อให้สิทธิ์ใหม่มีผลทันที</p>
+{{template "staffnav" .}}
+<form class="row" method="get" action="/admin/users" style="margin-bottom:1rem">
+  <label for="q" style="margin:0">ค้นหา</label>
+  <input id="q" name="q" value="{{.Q}}" placeholder="ชื่อหรืออีเมล" style="max-width:20rem">
+  <button class="btn-small" type="submit">ค้นหา</button>
+</form>
+<p class="muted">แสดงไม่เกิน 100 คน เรียงจากสมัครล่าสุด</p>
+<div class="table-wrap">
+<table class="stack">
+  <thead><tr><th>ชื่อ</th><th>อีเมล</th><th>นักศึกษา</th><th>สิทธิ์</th></tr></thead>
+  <tbody>
+  {{range .Users}}
+  {{$u := .}}
+  <tr>
+    <td data-label="ชื่อ">{{.DisplayName}}</td>
+    <td data-label="อีเมล">{{.Email}}{{if not .EmailVerified}} <small>(ยังไม่ยืนยัน)</small>{{end}}</td>
+    <td data-label="นักศึกษา">{{if .IsStudent}}ถึง {{with .StudentUntil}}{{date .}}{{end}}{{else}}ไม่ใช่{{end}}</td>
+    <td>
+      {{if eq .ID $.User.ID}}{{role .Role}} <small>(บัญชีของคุณ)</small>{{else}}
+      <form class="row" method="post" action="/admin/users/{{.ID}}/role" style="gap:.4rem">
+        <input type="hidden" name="q" value="{{$.Q}}">
+        <select name="role" aria-label="สิทธิ์ของ {{.DisplayName}}" style="width:auto">{{range $.Roles}}<option value="{{.}}" {{if eq . $u.Role}}selected{{end}}>{{role .}}</option>{{end}}</select>
+        <button class="btn-small" type="submit">บันทึกสิทธิ์</button>
+      </form>{{end}}
+    </td>
+  </tr>
+  {{else}}
+  <tr><td colspan="4">ไม่พบผู้ใช้ที่ตรงกับคำค้น</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}

@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>เงินที่ต้องคืน</h1>
+<p class="lead">รายการคืนเงินที่ยังไม่จบ ส่งเงินสดคืนลูกค้าหรือลองคืนผ่านระบบอีกครั้ง แล้วกดบันทึก</p>
+{{template "staffnav" .}}
+{{if .Refunds}}
+<div class="table-wrap">
+<table class="stack">
+  <thead><tr><th>การจอง</th><th>ช่องทาง</th><th>สถานะ</th><th class="num">จำนวน</th><th>ทำรายการ</th></tr></thead>
+  <tbody>
+  {{range .Refunds}}
+  <tr>
+    <td data-label="การจอง"><a href="/bookings/{{.BookingID}}">เลขที่ {{.BookingID}}</a></td>
+    <td data-label="ช่องทาง">{{method .Method}}</td>
+    <td data-label="สถานะ">{{paystatus .Status}}</td>
+    <td class="num" data-label="จำนวน">{{baht .Amount}}</td>
+    <td><form method="post" action="/admin/refunds/{{.ID}}/finish"><button class="btn-small btn-primary">{{if eq .Method "cash"}}คืนเงินสดให้ลูกค้าแล้ว{{else}}ลองคืนเงินผ่านระบบอีกครั้ง{{end}}</button></form></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<div class="card">ไม่มีเงินที่ต้องคืนค้างอยู่</div>
+{{end}}
+{{end}}

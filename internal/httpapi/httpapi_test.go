@@ -11,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen-107/The-Initiative-Portal/internal/auth"
 	"github.com/Zen-107/The-Initiative-Portal/internal/booking"
 	"github.com/Zen-107/The-Initiative-Portal/internal/database/dbtest"
+	"github.com/Zen-107/The-Initiative-Portal/internal/payment"
 )
 
 // inbox stands in for the mail server and keeps every message sent.
@@ -61,8 +63,8 @@ func newServer(t *testing.T) (func() *client, *inbox) {
 	srv := httptest.NewServer(New(Config{
 		Bookings: booking.NewPostgresStore(pool),
 		Users:    users,
+		Payments: payment.NewService(pool, payment.Demo{Secret: []byte("test-secret")}),
 		Mailer:   mails,
-		WebDir:   "../../web",
 	}))
 	t.Cleanup(srv.Close)
 	return func() *client {
@@ -100,7 +102,10 @@ func (c *client) must(want int, method, path, body string) string {
 	return text
 }
 
-const evening = `"start":"2026-12-20T18:00:00+07:00","end":"2026-12-20T21:00:00+07:00"`
+// day is one week from today in Bangkok, so bookings are always in the future.
+var day = time.Now().In(booking.Bangkok).AddDate(0, 0, 7).Format("2006-01-02")
+
+var evening = `"start":"` + day + `T18:00:00+07:00","end":"` + day + `T21:00:00+07:00"`
 
 func TestBookingNeedsLoginAndHidesNames(t *testing.T) {
 	open, mails := newServer(t)

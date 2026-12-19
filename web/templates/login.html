@@ -1,0 +1,21 @@
+{{define "content"}}
+<div class="narrow">
+<h1 style="display:flex;gap:.6rem;align-items:center"><svg class="icon" style="color:var(--primary)"><use href="#i-login"/></svg>เข้าสู่ระบบ</h1>
+<p class="lead">ใส่อีเมลและรหัสผ่านที่ใช้สมัคร ถ้ายังไม่มีบัญชี <a href="/register">สมัครสมาชิกที่นี่</a></p>
+<form class="parchment" method="post" action="/login">
+  <input type="hidden" name="next" value="{{.Next}}">
+  <div class="field">
+    <label for="email">อีเมล</label>
+    <input id="email" type="email" name="email" value="{{.Email}}" autocomplete="email" placeholder="name@example.com" required>
+  </div>
+  <div class="field">
+    <label for="password">รหัสผ่าน</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required>
+  </div>
+  <div class="row">
+    <button class="btn-primary" type="submit">เข้าสู่ระบบ</button>
+    <a href="/forgot">ลืมรหัสผ่าน</a>
+  </div>
+</form>
+</div>
+{{end}}

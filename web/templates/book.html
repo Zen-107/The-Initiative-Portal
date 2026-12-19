@@ -1,0 +1,88 @@
+{{define "content"}}
+<div class="page-head">
+  <h1><svg class="icon"><use href="#i-dice"/></svg>หาโต๊ะว่างและจอง</h1>
+  <p class="lead" style="margin:0">เลือกวัน เวลา และจำนวนคน รายการโต๊ะว่างพร้อมราคาจะขึ้นมาเองทันที แล้วกดจองโต๊ะที่ต้องการ</p>
+</div>
+<div class="split">
+  <form class="parchment" style="padding:1.35rem" method="get" action="/book" hx-get="/book" hx-target="#results" hx-swap="outerHTML" hx-trigger="change, submit" hx-push-url="true">
+    <div class="field">
+      <label for="date"><svg class="icon"><use href="#i-calendar"/></svg>วันที่จะมา</label>
+      <input id="date" type="date" name="date" value="{{.S.Date}}" min="{{.MinDate}}" max="{{.MaxDate}}" required>
+      <span class="hint">จองล่วงหน้าได้ถึง {{.MaxDate}}</span>
+    </div>
+    <div class="field">
+      <label for="start"><svg class="icon"><use href="#i-clock"/></svg>เวลาเริ่ม</label>
+      <select id="start" name="start">{{range .Starts}}<option {{if eq . $.S.Start}}selected{{end}}>{{.}}</option>{{end}}</select>
+    </div>
+    <fieldset class="field" style="border:0;padding:0;margin:0 0 1.1rem">
+      <legend style="font-family:var(--heading);font-weight:500;margin-bottom:.35rem">นานกี่ชั่วโมง</legend>
+      <div class="chips">
+      {{range $i, $h := .HourOptions}}
+        <input type="radio" id="h{{$i}}" name="hours" value="{{$h}}" {{if eq $h $.S.Hours}}checked{{end}}><label for="h{{$i}}">{{$h}} ชม.</label>
+      {{end}}
+      </div>
+    </fieldset>
+    <div class="fields">
+      <div class="field">
+        <label for="party"><svg class="icon"><use href="#i-users"/></svg>มากี่คน</label>
+        <input id="party" type="number" name="party" min="1" max="50" value="{{.S.Party}}" inputmode="numeric" required>
+      </div>
+      <div class="field">
+        <label for="students">เป็นนักศึกษากี่คน</label>
+        <input id="students" type="number" name="students" min="0" max="50" value="{{.S.Students}}" inputmode="numeric">
+      </div>
+    </div>
+    <span class="hint" style="margin-top:-.4rem">ราคานักศึกษาต้องยืนยันอีเมล .ac.th ในหน้าบัญชีก่อน และพนักงานจะขอดูบัตรนักศึกษาที่หน้าร้าน</span>
+    <p style="margin:1.1rem 0 0"><button class="btn-primary btn-block" type="submit"><svg class="icon"><use href="#i-search"/></svg>ค้นหาโต๊ะว่าง</button></p>
+  </form>
+  {{template "results" .}}
+</div>
+{{end}}
+
+{{define "results"}}
+<section id="results" aria-live="polite">
+  {{if .SearchError}}
+    <div class="notice notice-bad"><svg class="icon"><use href="#i-alert"/></svg><div>{{.SearchError}}</div></div>
+  {{else if not .S.Date}}
+    <div class="card empty"><svg class="icon"><use href="#i-calendar"/></svg><p style="margin:0">เลือกวันที่ก่อน แล้วรายการโต๊ะว่างจะแสดงตรงนี้</p></div>
+  {{else}}
+    <div class="card" style="padding:1rem 1.25rem">
+      <div style="font-family:var(--heading);font-size:1.15rem">{{date .Start}} เวลา {{clock .Start}} ถึง {{clock .End}} น.</div>
+      <div class="muted">{{.S.Party}} คน{{if .S.Students}} เป็นนักศึกษา {{.S.Students}} คน{{end}} มีโต๊ะว่างที่นั่งพอ <strong style="color:var(--primary)">{{.FreeCount}} โต๊ะ</strong></div>
+    </div>
+    <div class="grid">
+    {{range .Offers}}
+      <div class="parchment table-card {{if not (and .Free .Fits)}}off{{end}}">
+        <div class="row" style="justify-content:space-between">
+          <span class="code">โต๊ะ {{.Code}}</span>
+          {{with .Zone}}<span class="zone">{{.}}</span>{{end}}
+        </div>
+        <div class="meta"><span><svg class="icon"><use href="#i-users"/></svg>นั่งได้ {{.MinSeats}} ถึง {{.MaxSeats}} คน</span></div>
+        {{if not .Free}}<span class="status status-bad">มีคนจองช่วงนี้แล้ว</span>
+        {{else if not .Fits}}<span class="status status-warn">จำนวนคนไม่พอดีกับโต๊ะนี้</span>
+        {{else}}<span class="status status-good"><svg class="icon"><use href="#i-check"/></svg>ว่าง</span>{{end}}
+        <div class="price-big">{{baht .Total}} <small>ราคารวม</small></div>
+        <div>มัดจำ <strong>{{baht .Deposit}}</strong></div>
+        <div class="calc">
+          คิดจาก ({{baht .Price}} x {{.Normal}} คน{{if $.S.Students}} + ราคานักศึกษา {{baht .StudentPrice}} x {{$.S.Students}} คน{{end}}) x {{hoursf .Hours}} ชั่วโมง
+          ส่วนมัดจำคือ {{$.Deposit}}% ของราคารวม
+        </div>
+        {{if and .Free .Fits}}
+        <form method="post" action="/book" hx-boost="false">
+          <input type="hidden" name="table" value="{{.ID}}">
+          <input type="hidden" name="date" value="{{$.S.Date}}">
+          <input type="hidden" name="start" value="{{$.S.Start}}">
+          <input type="hidden" name="hours" value="{{$.S.Hours}}">
+          <input type="hidden" name="party" value="{{$.S.Party}}">
+          <input type="hidden" name="students" value="{{$.S.Students}}">
+          <button class="btn-secondary btn-block" type="submit">จองโต๊ะ {{.Code}}</button>
+        </form>
+        {{end}}
+      </div>
+    {{else}}
+      <div class="card empty">ยังไม่มีโต๊ะในร้าน</div>
+    {{end}}
+    </div>
+  {{end}}
+</section>
+{{end}}

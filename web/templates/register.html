@@ -1,0 +1,28 @@
+{{define "content"}}
+<div class="narrow">
+<h1 style="display:flex;gap:.6rem;align-items:center"><svg class="icon" style="color:var(--primary)"><use href="#i-user"/></svg>สมัครสมาชิก</h1>
+<p class="lead">กรอกข้อมูลด้านล่าง แล้วเราจะส่งรหัส 6 หลักไปที่อีเมลเพื่อยืนยันว่าอีเมลนี้เป็นของคุณ</p>
+<form class="parchment" method="post" action="/register">
+  <div class="field">
+    <label for="name">ชื่อที่ให้ร้านเรียก</label>
+    <input id="name" name="name" value="{{with .Form}}{{.DisplayName}}{{end}}" maxlength="100" autocomplete="nickname" placeholder="เช่น พลอย" required>
+  </div>
+  <div class="field">
+    <label for="email">อีเมล</label>
+    <input id="email" type="email" name="email" value="{{with .Form}}{{.Email}}{{end}}" autocomplete="email" placeholder="name@example.com" required>
+  </div>
+  <div class="field">
+    <label for="password">รหัสผ่าน</label>
+    <input id="password" type="password" name="password" minlength="8" autocomplete="new-password" required>
+    <span class="hint">อย่างน้อย 8 ตัวอักษร ใช้ประโยคยาว ๆ ที่จำง่ายก็ได้</span>
+  </div>
+  <div class="field">
+    <label for="phone">เบอร์โทร (ไม่ใส่ก็ได้)</label>
+    <input id="phone" type="tel" name="phone" value="{{with .Form}}{{.Phone}}{{end}}" autocomplete="tel" placeholder="เช่น 0812345678">
+    <span class="hint">ร้านใช้ติดต่อเมื่อมีเหตุต้องเลื่อนหรือยกเลิกเท่านั้น</span>
+  </div>
+  <button class="btn-primary btn-block" type="submit">สมัครสมาชิก</button>
+</form>
+<p>มีบัญชีอยู่แล้ว <a href="/login">เข้าสู่ระบบ</a></p>
+</div>
+{{end}}

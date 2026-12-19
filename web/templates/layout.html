@@ -1,0 +1,95 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="th" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} | The Initiative Portal</title>
+<meta name="description" content="ร้านบอร์ดเกม The Initiative Portal จองโต๊ะล่วงหน้า ดูโต๊ะว่างและราคาได้ทันที">
+<meta name="theme-color" content="#1f1131">
+<meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+<script src="/static/theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Creepster&family=Mitr:wght@400;500&family=Sarabun:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/site.css">
+<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
+</head>
+<body hx-boost="true">
+{{template "icons"}}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><svg class="icon moon"><use href="#i-moon"/></svg>The Initiative Portal</a>
+    <nav class="nav tabs" aria-label="เมนูหลัก">
+      <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-home"/></svg>หน้าแรก</a>
+      <a href="/book" {{if eq .Path "/book"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-dice"/></svg>จองโต๊ะ</a>
+      {{with .User}}
+        <a href="/bookings" {{if eq $.Path "/bookings"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-ticket"/></svg>การจองของฉัน</a>
+        <a href="/account" {{if eq $.Path "/account"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-user"/></svg>บัญชี</a>
+        {{if .Role.IsStaff}}<a href="/admin" {{if eq $.Path "/admin"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-shield"/></svg>หลังร้าน</a>{{end}}
+      {{else}}
+        <a href="/login" {{if eq .Path "/login"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-login"/></svg>เข้าสู่ระบบ</a>
+        <a href="/register" {{if eq .Path "/register"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-user"/></svg>สมัครสมาชิก</a>
+      {{end}}
+    </nav>
+    <div class="nav tools">
+      {{if .User}}<form class="wide" method="post" action="/logout"><button class="btn-link" type="submit">ออกจากระบบ</button></form>{{end}}
+      <button class="btn-small" type="button" onclick="toggleTheme()">
+        <span class="if-night"><svg class="icon"><use href="#i-sun"/></svg><span class="wide">โหมด</span>กลางวัน</span>
+        <span class="if-day"><svg class="icon"><use href="#i-moon"/></svg><span class="wide">โหมด</span>กลางคืน</span>
+      </button>
+    </div>
+  </div>
+</header>
+<main>
+  {{with .User}}{{if and (not .EmailVerified) (ne $.Path "/verify")}}
+    <div class="notice notice-warn"><svg class="icon"><use href="#i-alert"/></svg><div>บัญชีนี้ยังไม่ได้ยืนยันอีเมล จะจองโต๊ะได้หลังยืนยัน <a href="/verify">ไปกรอกรหัสยืนยัน</a></div></div>
+  {{end}}{{end}}
+  {{with .Notice}}<div class="notice notice-good" role="status"><svg class="icon"><use href="#i-check"/></svg><div>{{.}}</div></div>{{end}}
+  {{with .Error}}<div class="notice notice-bad" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>{{.}}</div></div>{{end}}
+  {{template "content" .}}
+</main>
+<footer>
+  <div class="footer-inner">
+    <div class="brand"><svg class="icon moon"><use href="#i-moon"/></svg>The Initiative Portal</div>
+    <p style="margin:0">ร้านบอร์ดเกมยามค่ำคืน เวลาทั้งหมดในเว็บเป็นเวลาประเทศไทย</p>
+  </div>
+</footer>
+</body>
+</html>{{end}}
+
+{{define "staffnav"}}
+<nav class="staffnav" aria-label="เมนูหลังร้าน">
+  <a href="/admin" {{if eq .Path "/admin"}}aria-current="page"{{end}}>ตารางรายวัน</a>
+  <a href="/admin/refunds" {{if eq .Path "/admin/refunds"}}aria-current="page"{{end}}>เงินที่ต้องคืน</a>
+  <a href="/admin/audit" {{if eq .Path "/admin/audit"}}aria-current="page"{{end}}>บันทึกการทำรายการ</a>
+  {{if eq .User.Role "admin"}}
+  <a href="/admin/shop" {{if eq .Path "/admin/shop"}}aria-current="page"{{end}}>จัดการร้าน</a>
+  <a href="/admin/users" {{if eq .Path "/admin/users"}}aria-current="page"{{end}}>ผู้ใช้และสิทธิ์</a>
+  <a href="/admin/report" {{if eq .Path "/admin/report"}}aria-current="page"{{end}}>รายงาน</a>
+  {{end}}
+</nav>
+{{end}}
+
+{{define "icons"}}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="16" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="16" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="16" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.4-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.2 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.6-.5-3-1.5M12 6v2M12 16v2"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+  <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4M19 17V5a2 2 0 0 0-2-2H4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+</svg>
+{{end}}
+
+{{define "bat"}}<svg class="bat {{.}}" viewBox="0 0 64 32" aria-hidden="true"><g class="wing"><path fill="currentColor" d="M32 10c-3 0-5 3-5 6-4-6-12-9-22-8 4 2 6 5 6 9 3-2 7-2 9 1 2-2 5-2 7 0 1 2 3 4 5 4s4-2 5-4c2-2 5-2 7 0 2-3 6-3 9-1 0-4 2-7 6-9-10-1-18 2-22 8 0-3-2-6-5-6Z"/></g><path d="M29 9.5l1.6 3M35 9.5l-1.6 3" stroke="currentColor" stroke-width="2"/><circle cx="30" cy="15" r="1.1" fill="#ffd36b"/><circle cx="34" cy="15" r="1.1" fill="#ffd36b"/></svg>{{end}}
