@@ -1,0 +1,42 @@
+{{define "content"}}
+<h1>ลูกค้าและนักศึกษา</h1>
+<p class="lead">ค้นหาลูกค้าด้วยชื่อหรืออีเมล ดูว่าเป็นนักศึกษาที่ยืนยันแล้วหรือยัง ถ้าลูกค้ามาที่ร้านพร้อมบัตรนักศึกษา ให้ดูบัตรแล้วกดยืนยันหน้าร้านได้เลย</p>
+<form class="row" method="get" action="/admin/customers" style="margin-bottom:1rem">
+  <label for="q" style="margin:0">ค้นหา</label>
+  <input id="q" name="q" value="{{.Q}}" placeholder="ชื่อหรืออีเมล" style="max-width:20rem">
+  <button class="btn-small" type="submit">ค้นหา</button>
+</form>
+<p class="muted">แสดงไม่เกิน 100 คน เรียงจากสมัครล่าสุด กดยืนยันแล้วลูกค้าใช้ราคานักศึกษาได้ 1 ปีนับจากวันนี้ และระบบบันทึกชื่อพนักงานที่กดไว้ในบันทึกการทำรายการ</p>
+<div class="table-wrap">
+<table class="stack">
+  <thead><tr><th>ลูกค้า</th><th>สถานะนักศึกษา</th><th>ยืนยันด้วย</th><th></th></tr></thead>
+  <tbody>
+  {{range .Customers}}
+  <tr>
+    <td data-label="ลูกค้า"><strong>{{.DisplayName}}</strong><br><small>{{.Email}}{{with .Phone}} โทร {{.}}{{end}}</small></td>
+    <td data-label="สถานะนักศึกษา">
+      {{if .IsStudent}}<span class="status status-good">เป็นนักศึกษา ถึง {{with .StudentUntil}}{{date .}}{{end}}</span>
+      {{else if .StudentUntil}}<span class="status status-warn">หมดอายุแล้ว เมื่อ {{with .StudentUntil}}{{date .}}{{end}}</span>
+      {{else}}<span class="status">ยังไม่ได้ยืนยัน</span>{{end}}
+    </td>
+    <td data-label="ยืนยันด้วย">{{if .StudentEmail}}อีเมลมหาวิทยาลัย {{.StudentEmail}}{{else if .StudentUntil}}พนักงานดูบัตรที่ร้าน{{else}}ยังไม่มี{{end}}</td>
+    <td>
+      <form class="row" method="post" action="/admin/customers/{{.ID}}/student" style="gap:.4rem">
+        <input type="hidden" name="q" value="{{$.Q}}">
+        {{if .IsStudent}}
+          <input type="hidden" name="do" value="clear">
+          <button class="btn-small" type="submit" data-confirm="ยกเลิกสถานะนักศึกษาของ {{.DisplayName}} ใช่ไหม ลูกค้าจะกลับไปจ่ายราคาปกติ">ยกเลิกสถานะนักศึกษา</button>
+        {{else}}
+          <input type="hidden" name="do" value="confirm">
+          <button class="btn-small btn-primary" type="submit" data-confirm="ดูบัตรนักศึกษาของ {{.DisplayName}} แล้วใช่ไหม กดยืนยันแล้วลูกค้าใช้ราคานักศึกษาได้ 1 ปี">ยืนยันนักศึกษาหน้าร้าน</button>
+        {{end}}
+      </form>
+    </td>
+  </tr>
+  {{else}}
+  <tr><td colspan="4">ไม่พบลูกค้าที่ตรงกับคำค้น</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}

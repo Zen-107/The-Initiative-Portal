@@ -216,3 +216,48 @@ func (st *Store) SetRole(ctx context.Context, actorID, userID int64, role Role) 
 	}
 	return u, tx.Commit(ctx)
 }
+
+// MarkStudentAtCounter gives the account the student price for
+// StudentValidFor after staff have looked at the student card in the shop.
+// It records which staff member did it, since no email proves it.
+func (st *Store) MarkStudentAtCounter(ctx context.Context, actorID, userID int64) (User, error) {
+	return st.setStudentUntil(ctx, actorID, userID, "user.verify_student_counter",
+		`now() + make_interval(secs => `+fmt.Sprint(int64(StudentValidFor.Seconds()))+`)`)
+}
+
+// ClearStudent ends the student price now, for when staff confirmed the
+// wrong account or the card turned out not to be valid.
+func (st *Store) ClearStudent(ctx context.Context, actorID, userID int64) (User, error) {
+	return st.setStudentUntil(ctx, actorID, userID, "user.clear_student", `NULL`)
+}
+
+// setStudentUntil sets student_verified_until to the SQL expression until.
+// until is one of the two constants above, never text from a request.
+func (st *Store) setStudentUntil(ctx context.Context, actorID, userID int64, action, until string) (User, error) {
+	tx, err := st.pool.Begin(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var before *time.Time
+	err = tx.QueryRow(ctx, `SELECT student_verified_until FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, userID).Scan(&before)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrUserNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	var u User
+	err = tx.QueryRow(ctx, `
+		UPDATE users AS u SET student_verified_until = `+until+`, updated_at = now() WHERE id = $1
+		RETURNING `+userColumns, userID).Scan(u.fields()...)
+	if err != nil {
+		return User{}, fmt.Errorf("set student: %w", err)
+	}
+	if err := audit.Write(ctx, tx, actorID, action, "user", userID,
+		map[string]any{"studentUntil": before}, map[string]any{"studentUntil": u.StudentUntil}); err != nil {
+		return User{}, err
+	}
+	return u, tx.Commit(ctx)
+}

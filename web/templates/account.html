@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="narrow">
 <h1>บัญชีของฉัน</h1>
-<p class="lead">ดูข้อมูลบัญชี และยืนยันสถานะนักศึกษาเพื่อรับราคานักศึกษา</p>
+<p class="lead">{{if .User.Role.IsStaff}}ข้อมูลบัญชีพนักงานของคุณ ถ้าต้องเปลี่ยนสิทธิ์ให้แอดมินเป็นคนเปลี่ยน{{else}}ดูข้อมูลบัญชี และยืนยันสถานะนักศึกษาเพื่อรับราคานักศึกษา{{end}}</p>
 <div class="parchment">
   <dl class="facts">
     <dt>ชื่อ</dt><dd>{{.User.DisplayName}}</dd>
@@ -11,6 +11,7 @@
   </dl>
 </div>
 
+{{if not .User.Role.IsStaff}}
 <h2>ราคานักศึกษา</h2>
 {{if .User.IsStudent}}
 <div class="card">
@@ -37,6 +38,7 @@
   </form>
   {{end}}
 </div>
+{{end}}
 {{end}}
 </div>
 <h2>ออกจากระบบ</h2>

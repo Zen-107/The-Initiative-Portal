@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -128,6 +127,9 @@ func (s *server) sendVerifyCode(ctx context.Context, u auth.User) error {
 
 // signUp creates the account, logs it in and emails the code. Pages and API share it.
 func (s *server) signUp(w http.ResponseWriter, r *http.Request, in auth.Signup) (auth.User, error) {
+	if err := take(s.guard.signup, s.clientIP(r)); err != nil {
+		return auth.User{}, err
+	}
 	u, err := s.Users.Register(r.Context(), in)
 	if err != nil {
 		return auth.User{}, err
@@ -145,19 +147,19 @@ func (s *server) signUp(w http.ResponseWriter, r *http.Request, in auth.Signup) 
 // logIn checks the password under the login limit. wait is how long to
 // wait when there were too many wrong passwords.
 func (s *server) logIn(w http.ResponseWriter, r *http.Request, email, password string) (u auth.User, wait time.Duration, err error) {
-	key := strings.ToLower(strings.TrimSpace(email)) + "|" + s.clientIP(r)
-	if blocked, wait := s.logins.Blocked(key); blocked {
+	e, ip := normEmail(email), s.clientIP(r)
+	if wait := s.guard.loginWait(e, ip); wait > 0 {
 		return auth.User{}, wait, nil
 	}
 	u, err = s.Users.Login(r.Context(), email, password)
 	if errors.Is(err, auth.ErrBadCredentials) {
-		s.logins.Fail(key)
+		s.guard.loginFailed(e, ip)
 		return auth.User{}, 0, err
 	}
 	if err != nil {
 		return auth.User{}, 0, err
 	}
-	s.logins.Reset(key)
+	s.guard.loginOK(e, ip)
 	return u, 0, s.startSession(w, r, u)
 }
 
@@ -190,7 +192,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	u, wait, err := s.logIn(w, r, req.Email, req.Password)
 	switch {
 	case wait > 0:
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		retryAfter(w, wait)
 		writeError(w, http.StatusTooManyRequests, "too many wrong passwords, try again later")
 	case errors.Is(err, auth.ErrBadCredentials):
 		writeError(w, http.StatusUnauthorized, err.Error())
@@ -268,6 +270,10 @@ func (s *server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 	}
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := take(s.guard.forgot, s.clientIP(r)); err != nil {
+		fail(w, r, err)
 		return
 	}
 	s.requestReset(r.Context(), req.Email)
@@ -356,6 +362,32 @@ func (s *server) setRole(w http.ResponseWriter, r *http.Request, admin auth.User
 		return
 	}
 	u, err := s.Users.SetRole(r.Context(), admin.ID, int64(id), req.Role)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+// markStudent gives a customer the student price for a year after staff
+// have seen their student card in the shop.
+func (s *server) markStudent(w http.ResponseWriter, r *http.Request, staff auth.User) {
+	s.changeStudent(w, r, staff, s.Users.MarkStudentAtCounter)
+}
+
+// clearStudent takes the student price away now, to undo a mistake.
+func (s *server) clearStudent(w http.ResponseWriter, r *http.Request, staff auth.User) {
+	s.changeStudent(w, r, staff, s.Users.ClearStudent)
+}
+
+func (s *server) changeStudent(w http.ResponseWriter, r *http.Request, staff auth.User,
+	change func(ctx context.Context, actorID, userID int64) (auth.User, error)) {
+	id, ok := pathID(r)
+	if !ok {
+		badID(w)
+		return
+	}
+	u, err := change(r.Context(), staff.ID, int64(id))
 	if err != nil {
 		fail(w, r, err)
 		return

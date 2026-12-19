@@ -1,0 +1,43 @@
+{{define "content"}}
+<div class="page-head">
+  <h1><svg class="icon"><use href="#i-d20"/></svg>บอร์ดเกมในร้าน</h1>
+  <p class="lead">เลือกจำนวนคนที่จะมาหรือระดับความยาก แล้วรายการเกมจะเปลี่ยนเองทันที กดที่เกมเพื่ออ่านรายละเอียดและจองโต๊ะพร้อมเกมนั้น</p>
+</div>
+<form class="filter-bar parchment" method="get" action="/games" hx-get="/games" hx-target="#game-list" hx-swap="outerHTML" hx-trigger="change" hx-push-url="true">
+  <div class="field">
+    <label for="players"><svg class="icon"><use href="#i-users"/></svg>มากี่คน</label>
+    <select id="players" name="players">
+      <option value="0">ทุกจำนวน</option>
+      {{range seq 8}}<option value="{{.}}" {{if eq . $.Players}}selected{{end}}>{{.}} คน</option>{{end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="level"><svg class="icon"><use href="#i-sword"/></svg>ความยาก</label>
+    <select id="level" name="level">
+      <option value="0">ทุกระดับ</option>
+      {{range seq 3}}<option value="{{.}}" {{if eq . $.Level}}selected{{end}}>{{level .}}</option>{{end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="type"><svg class="icon"><use href="#i-book"/></svg>แนวเกม</label>
+    <select id="type" name="type">
+      <option value="">ทุกแนว</option>
+      {{range .Kinds}}<option {{if eq . $.Kind}}selected{{end}}>{{.}}</option>{{end}}
+    </select>
+  </div>
+  <noscript><button class="btn-small" type="submit">กรองเกม</button></noscript>
+</form>
+{{template "gamelist" .}}
+<p class="muted note">ภาพปกเกมเป็นลิขสิทธิ์ของผู้จัดจำหน่ายแต่ละราย ใช้ในเว็บเดโมนี้เพื่อการเรียนรู้ ที่มาของภาพอยู่ในหน้าของแต่ละเกม</p>
+{{end}}
+
+{{define "gamelist"}}
+<section id="game-list" aria-live="polite">
+  <p class="muted">แสดง {{len .Games}} จาก {{.Total}} เกม{{if .Players}} ที่เล่นได้ {{.Players}} คน{{end}}</p>
+  {{if .Games}}
+  <div class="game-grid">{{range .Games}}{{template "gamecard" .}}{{end}}</div>
+  {{else}}
+  <div class="card empty"><svg class="icon"><use href="#i-d20"/></svg><p>ยังไม่มีเกมที่ตรงกับตัวเลือกนี้ ลองเปลี่ยนจำนวนคนหรือระดับความยาก</p></div>
+  {{end}}
+</section>
+{{end}}

@@ -1,14 +1,14 @@
 {{define "content"}}
 <div class="page-head">
   <h1><svg class="icon"><use href="#i-dice"/></svg>หาโต๊ะว่างและจอง</h1>
-  <p class="lead" style="margin:0">เลือกวัน เวลา และจำนวนคน รายการโต๊ะว่างพร้อมราคาจะขึ้นมาเองทันที แล้วกดจองโต๊ะที่ต้องการ</p>
+  <p class="lead" style="margin:0">เลือกวัน เวลา จำนวนคน และเกมที่อยากเล่น รายการโต๊ะว่างพร้อมราคาจะขึ้นมาเองทันที แล้วกดจองโต๊ะที่ต้องการ</p>
 </div>
 <div class="split">
   <form class="parchment" style="padding:1.35rem" method="get" action="/book" hx-get="/book" hx-target="#results" hx-swap="outerHTML" hx-trigger="change, submit" hx-push-url="true">
     <div class="field">
       <label for="date"><svg class="icon"><use href="#i-calendar"/></svg>วันที่จะมา</label>
       <input id="date" type="date" name="date" value="{{.S.Date}}" min="{{.MinDate}}" max="{{.MaxDate}}" required>
-      <span class="hint">จองล่วงหน้าได้ถึง {{.MaxDate}}</span>
+      <span class="hint">จองล่วงหน้าได้ไม่เกิน 60 วัน</span>
     </div>
     <div class="field">
       <label for="start"><svg class="icon"><use href="#i-clock"/></svg>เวลาเริ่ม</label>
@@ -33,6 +33,19 @@
       </div>
     </div>
     <span class="hint" style="margin-top:-.4rem">ราคานักศึกษาต้องยืนยันอีเมล .ac.th ในหน้าบัญชีก่อน และพนักงานจะขอดูบัตรนักศึกษาที่หน้าร้าน</span>
+    {{if .AllGames}}
+    <fieldset class="game-picker" data-max="{{.MaxGames}}">
+      <legend><svg class="icon"><use href="#i-d20"/></svg>อยากเล่นเกมไหน (ไม่บังคับ)</legend>
+      <p class="picker-note hint">เลือกได้สูงสุด {{.MaxGames}} เกม เราจะเตรียมไว้บนโต๊ะ</p>
+      {{range .AllGames}}
+      <label class="pick">
+        <input type="checkbox" name="game" value="{{.ID}}" {{if index $.Picked .ID}}checked{{end}}>
+        {{if .Image}}<img src="/static/games/{{.Image}}" alt="" width="44" height="44" loading="lazy">{{else}}<span class="pick-blank"></span>{{end}}
+        <span class="pick-text"><strong>{{.Title}}</strong><small>{{players .}} เล่นตาละ {{playtime .}}</small></span>
+      </label>
+      {{end}}
+    </fieldset>
+    {{end}}
     <p style="margin:1.1rem 0 0"><button class="btn-primary btn-block" type="submit"><svg class="icon"><use href="#i-search"/></svg>ค้นหาโต๊ะว่าง</button></p>
   </form>
   {{template "results" .}}
@@ -46,10 +59,27 @@
   {{else if not .S.Date}}
     <div class="card empty"><svg class="icon"><use href="#i-calendar"/></svg><p style="margin:0">เลือกวันที่ก่อน แล้วรายการโต๊ะว่างจะแสดงตรงนี้</p></div>
   {{else}}
-    <div class="card" style="padding:1rem 1.25rem">
-      <div style="font-family:var(--heading);font-size:1.15rem">{{date .Start}} เวลา {{clock .Start}} ถึง {{clock .End}} น.</div>
-      <div class="muted">{{.S.Party}} คน{{if .S.Students}} เป็นนักศึกษา {{.S.Students}} คน{{end}} มีโต๊ะว่างที่นั่งพอ <strong style="color:var(--primary)">{{.FreeCount}} โต๊ะ</strong></div>
+    <div class="card summary-card">
+      <div class="summary-when">{{date .Start}} เวลา {{clock .Start}} ถึง {{clock .End}} น.</div>
+      <div class="muted">{{.S.Party}} คน{{if .S.Students}} เป็นนักศึกษา {{.S.Students}} คน{{end}} มีโต๊ะว่างที่นั่งพอ <strong class="hl">{{.FreeCount}} โต๊ะ</strong></div>
+      {{if .Chosen}}
+      <div class="game-time {{if or .TimeShort .TooMany}}bad{{else if .TimeTight}}warn{{else}}good{{end}}">
+        <p class="game-time-head"><svg class="icon"><use href="#i-hourglass"/></svg>เกมที่เลือก {{range $i, $g := .Chosen}}{{if $i}}, {{end}}{{$g.Title}}{{end}}</p>
+        <p>เล่นครบทุกเกมใช้เวลา {{dur .NeedMin}} ถึง {{dur .NeedMax}} จองโต๊ะไว้ {{dur .Booked}}</p>
+        <p class="how">
+        {{if .TooMany}}เลือกเกมได้ไม่เกิน {{.MaxGames}} เกม เอาออกบางเกมก่อนจอง
+        {{else if .TimeShort}}เวลาที่จองน้อยกว่าเวลาเล่นขั้นต่ำ ({{dur .NeedMin}}) เพิ่มจำนวนชั่วโมงหรือเลือกเกมน้อยลง ไม่อย่างนั้นจะจองไม่ได้
+        {{else if .TimeTight}}พอเล่นครบถ้าเล่นเร็ว แต่ถ้าเล่นช้าอาจไม่จบ เผื่อเวลาเพิ่มอีกสักครึ่งชั่วโมงจะสบายกว่า
+        {{else}}เวลาพอเล่นครบทุกเกม และยังเหลืออีกอย่างน้อย {{dur .TimeLeft}}{{end}}
+        </p>
+        <p class="how">คิดจากเวลาเล่นของแต่ละเกมบวกกัน ตัวเลขแรกคือเล่นเร็วที่สุด ตัวเลขหลังคือเล่นช้าที่สุด</p>
+      </div>
+      {{end}}
     </div>
+    <details class="rules-box parchment" open>
+      <summary>อ่านก่อนกดจอง</summary>
+      {{template "rules" .}}
+    </details>
     <div class="grid">
     {{range .Offers}}
       <div class="parchment table-card {{if not (and .Free .Fits)}}off{{end}}">
@@ -62,12 +92,14 @@
         {{else if not .Fits}}<span class="status status-warn">จำนวนคนไม่พอดีกับโต๊ะนี้</span>
         {{else}}<span class="status status-good"><svg class="icon"><use href="#i-check"/></svg>ว่าง</span>{{end}}
         <div class="price-big">{{baht .Total}} <small>ราคารวม</small></div>
-        <div>มัดจำ <strong>{{baht .Deposit}}</strong></div>
+        {{if $.Deposit}}<div>มัดจำ <strong>{{baht .Deposit}}</strong></div>{{else}}<div>จ่ายที่ร้าน ไม่ต้องจ่ายล่วงหน้า</div>{{end}}
         <div class="calc">
           คิดจาก ({{baht .Price}} x {{.Normal}} คน{{if $.S.Students}} + ราคานักศึกษา {{baht .StudentPrice}} x {{$.S.Students}} คน{{end}}) x {{hoursf .Hours}} ชั่วโมง
-          ส่วนมัดจำคือ {{$.Deposit}}% ของราคารวม
+          {{if $.Deposit}}ส่วนมัดจำคือ {{$.Deposit}}% ของราคารวม{{end}}
         </div>
-        {{if and .Free .Fits}}
+        {{if and .Free .Fits $.Preview}}
+        <p class="hint preview-note">ลูกค้าจะเห็นปุ่ม "จองโต๊ะ {{.Code}}" ตรงนี้</p>
+        {{else if and .Free .Fits}}
         <form method="post" action="/book" hx-boost="false">
           <input type="hidden" name="table" value="{{.ID}}">
           <input type="hidden" name="date" value="{{$.S.Date}}">
@@ -75,6 +107,7 @@
           <input type="hidden" name="hours" value="{{$.S.Hours}}">
           <input type="hidden" name="party" value="{{$.S.Party}}">
           <input type="hidden" name="students" value="{{$.S.Students}}">
+          {{range $.S.Games}}<input type="hidden" name="game" value="{{.}}">{{end}}
           <button class="btn-secondary btn-block" type="submit">จองโต๊ะ {{.Code}}</button>
         </form>
         {{end}}

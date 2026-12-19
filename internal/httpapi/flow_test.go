@@ -101,6 +101,7 @@ func TestAdminRoles(t *testing.T) {
 }
 
 func TestPayDepositAndCancel(t *testing.T) {
+	withDeposit(t, 20)
 	open, _ := newServer(t)
 	cust, other, staff := open(), open(), open()
 	cust.must(200, "POST", "/api/auth/login", `{"email":"customer@portal.test","password":"customer-dev-pass"}`)

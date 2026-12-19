@@ -89,6 +89,7 @@ type bookingInput struct {
 	StudentCount int       `json:"studentCount"`
 	Start        time.Time `json:"start"`
 	End          time.Time `json:"end"`
+	GameIDs      []int     `json:"gameIds,omitempty"` // up to 3 games to have ready at the table
 }
 
 // book applies who-may-book-what, then books. Pages and API share it.
@@ -98,7 +99,7 @@ func (s *server) book(r *http.Request, u auth.User, tableID int, in bookingInput
 	}
 	req := booking.Request{
 		TableID: tableID, UserID: u.ID, PartySize: in.PartySize,
-		StudentCount: in.StudentCount, Start: in.Start, End: in.End,
+		StudentCount: in.StudentCount, Start: in.Start, End: in.End, GameIDs: in.GameIDs,
 	}
 	if in.Name != "" && !u.Role.IsStaff() {
 		return booking.Booking{}, &Forbidden{"only staff can book under another name"}
@@ -381,6 +382,34 @@ func (s *server) finishRefund(w http.ResponseWriter, r *http.Request, u auth.Use
 		return
 	}
 	writeJSON(w, http.StatusOK, p)
+}
+
+// walkIn seats a party that came in without a booking, starting now.
+func (s *server) walkIn(w http.ResponseWriter, r *http.Request, u auth.User) {
+	id, ok := pathID(r)
+	if !ok {
+		badID(w)
+		return
+	}
+	var req struct {
+		Name         string `json:"name"`
+		PartySize    int    `json:"partySize"`
+		StudentCount int    `json:"studentCount"`
+		Minutes      int    `json:"minutes"`
+		GameIDs      []int  `json:"gameIds"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	b, err := s.Bookings.SeatWalkIn(r.Context(), u.ID, booking.WalkIn{
+		TableID: id, Name: req.Name, PartySize: req.PartySize, StudentCount: req.StudentCount,
+		Length: time.Duration(req.Minutes) * time.Minute, GameIDs: req.GameIDs,
+	})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, b)
 }
 
 func (s *server) auditLog(w http.ResponseWriter, r *http.Request, _ auth.User) {

@@ -1,8 +1,9 @@
 {{define "content"}}
 <div class="narrow">
 <h1 style="display:flex;gap:.6rem;align-items:center"><svg class="icon" style="color:var(--primary)"><use href="#i-login"/></svg>เข้าสู่ระบบ</h1>
-<p class="lead">ใส่อีเมลและรหัสผ่านที่ใช้สมัคร ถ้ายังไม่มีบัญชี <a href="/register">สมัครสมาชิกที่นี่</a></p>
+<p class="lead">ใส่อีเมลและรหัสผ่านที่ใช้สมัคร ถ้ายังไม่มีบัญชี <a href="/register">สร้างบัญชีที่นี่</a></p>
 <form class="parchment" method="post" action="/login">
+  <div class="hp" aria-hidden="true"><label for="website">เว็บไซต์ (ไม่ต้องกรอก)</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
   <input type="hidden" name="next" value="{{.Next}}">
   <div class="field">
     <label for="email">อีเมล</label>

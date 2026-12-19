@@ -10,8 +10,8 @@
   <button class="btn-primary" type="submit">ยืนยันอีเมล</button>
 </form>
 <form class="card" method="post" action="/verify/resend" style="margin-top:1.25rem">
-  <p class="muted">ไม่ได้รับอีเมล ลองดูในโฟลเดอร์จดหมายขยะก่อน ถ้าไม่มีจริงให้ขอรหัสใหม่ (ขอได้ทุก 1 นาที)</p>
-  <button type="submit">ส่งรหัสใหม่</button>
+  <p class="muted">ไม่ได้รับอีเมล ลองดูในโฟลเดอร์จดหมายขยะก่อน ถ้าไม่มีจริงให้ขอรหัสใหม่ ขอได้ทุก 1 นาที และไม่เกิน 5 ครั้งต่อชั่วโมง</p>
+  <button type="submit" data-countdown="{{.Wait}}" data-label="ส่งรหัสใหม่" {{if gt .Wait 0}}disabled{{end}}>{{if gt .Wait 0}}ส่งรหัสใหม่ได้ในอีก {{.Wait}} วินาที{{else}}ส่งรหัสใหม่{{end}}</button>
 </form>
 </div>
 {{end}}

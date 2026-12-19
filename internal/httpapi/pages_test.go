@@ -41,10 +41,16 @@ func TestPagesRender(t *testing.T) {
 	anon, admin := open(), open()
 	admin.must(200, "POST", "/api/auth/login", `{"email":"admin@portal.test","password":"admin-dev-pass"}`)
 
-	for _, p := range []string{"/", "/book", "/book?date=" + day + "&start=18:00&hours=2&party=3&students=0", "/login", "/register", "/forgot"} {
-		if text := anon.must(200, "GET", p, ""); !strings.Contains(text, "กลางวัน") {
-			t.Errorf("%s: no theme button", p)
+	for _, p := range []string{"/", "/games", "/games?players=4&level=2", "/book", "/book?date=" + day + "&start=18:00&hours=2&party=3&students=0", "/login", "/register", "/forgot"} {
+		text := anon.must(200, "GET", p, "")
+		// One night theme only, and no inline scripts: the CSP refuses them.
+		if !strings.Contains(text, "/static/site.js") || strings.Contains(text, "data-theme") ||
+			strings.Contains(text, "onclick=") || strings.Contains(text, "onsubmit=") || strings.Contains(text, "onchange=") {
+			t.Errorf("%s: layout is not the night-only, script-free one", p)
 		}
+	}
+	if code, _ := anon.do("GET", "/static/site.js", ""); code != 200 {
+		t.Errorf("js: %d", code)
 	}
 	if code, _ := anon.do("GET", "/static/site.css", ""); code != 200 {
 		t.Errorf("css: %d", code)
@@ -54,8 +60,8 @@ func TestPagesRender(t *testing.T) {
 		t.Errorf("anonymous booking: %d %s", code, loc)
 	}
 
-	for _, p := range []string{"/bookings", "/account", "/admin", "/admin?date=" + day, "/admin/refunds", "/admin/audit",
-		"/admin/users", "/admin/shop", "/admin/report", "/book?date=" + day + "&start=18:00&hours=2&party=3&students=1"} {
+	for _, p := range []string{"/bookings", "/account", "/admin", "/admin/day?date=" + day, "/admin/day", "/admin/refunds", "/admin/audit",
+		"/admin/users", "/admin/shop", "/admin/report", "/admin/games", "/admin/customers", "/book?date=" + day + "&start=18:00&hours=2&party=3&students=1"} {
 		admin.must(200, "GET", p, "")
 	}
 }
@@ -63,6 +69,7 @@ func TestPagesRender(t *testing.T) {
 var bookingLink = regexp.MustCompile(`^/bookings/(\d+)`)
 
 func TestBookAndPayThroughPages(t *testing.T) {
+	withDeposit(t, 20)
 	open, _ := newServer(t)
 	c, staff := open(), open()
 	c.must(200, "POST", "/api/auth/login", `{"email":"customer@portal.test","password":"customer-dev-pass"}`)
@@ -109,7 +116,7 @@ func TestBookAndPayThroughPages(t *testing.T) {
 	if code != 303 {
 		t.Errorf("check in: %d", code)
 	}
-	if page := staff.must(200, "GET", "/admin?date="+day, ""); !strings.Contains(page, "ลูกค้ากลับแล้ว") {
+	if page := staff.must(200, "GET", "/admin/day?date="+day, ""); !strings.Contains(page, "ลูกค้ากลับแล้ว") {
 		t.Error("day page should offer to complete")
 	}
 

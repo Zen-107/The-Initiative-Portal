@@ -4,6 +4,7 @@
 {{if not .Sent}}
 <p class="lead">ใส่อีเมลที่ใช้สมัคร เราจะส่งรหัส 6 หลักไปให้ แล้วใช้รหัสนั้นตั้งรหัสผ่านใหม่</p>
 <form class="parchment" method="post" action="/forgot">
+  <div class="hp" aria-hidden="true"><label for="website">เว็บไซต์ (ไม่ต้องกรอก)</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
   <div class="field">
     <label for="email">อีเมล</label>
     <input id="email" type="email" name="email" autocomplete="email" placeholder="name@example.com" required>

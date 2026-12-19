@@ -1,0 +1,23 @@
+{{define "content"}}
+<p><a href="/games">กลับไปหน้ารวมบอร์ดเกม</a></p>
+<article class="game-detail parchment">
+  <div class="game-detail-cover">
+    {{if .G.Image}}<img src="/static/games/{{.G.Image}}" alt="ปกเกม {{.G.Title}}" width="360" height="360">
+    {{else}}<div class="game-cover-blank"><svg class="icon"><use href="#i-d20"/></svg></div>{{end}}
+    {{with .G.ImageCredit}}<p class="credit">{{.}}</p>{{end}}
+  </div>
+  <div class="game-detail-body">
+    {{with .G.Category}}<span class="zone">{{.}}</span>{{end}}
+    <h1>{{.G.Title}}</h1>
+    <p class="game-desc">{{.G.Description}}</p>
+    <dl class="facts">
+      <dt>ผู้เล่น</dt><dd>{{players .G}}</dd>
+      <dt>เวลาเล่น</dt><dd>{{playtime .G}} ต่อหนึ่งตา</dd>
+      <dt>ความยาก</dt><dd><span class="level level-{{.G.Difficulty}}"><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span>{{level .G.Difficulty}}</span></dd>
+      <dt>มีในร้าน</dt><dd>{{.G.Copies}} กล่อง</dd>
+    </dl>
+    <p class="muted">ตอนจองโต๊ะ ระบบจะเช็คให้ว่าช่วงเวลานั้นยังมีกล่องว่าง และเวลาที่จองพอเล่นเกมนี้อย่างน้อยหนึ่งตา ({{dur .G.MinMinutes}})</p>
+    <a class="btn btn-primary btn-big" href="/book?game={{.G.ID}}"><svg class="icon"><use href="#i-dice"/></svg>จองโต๊ะเล่นเกมนี้</a>
+  </div>
+</article>
+{{end}}

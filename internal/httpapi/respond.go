@@ -33,8 +33,15 @@ func Status(err error) (int, string) {
 		state   *payment.StateError
 		invalid *auth.ValidationError
 		tooSoon *auth.TooSoonError
+		limit   *LimitError
 	)
 	switch {
+	case errors.Is(err, auth.ErrBadCredentials):
+		return http.StatusUnauthorized, err.Error()
+	case errors.Is(err, errBot):
+		return http.StatusBadRequest, err.Error()
+	case errors.As(err, &limit):
+		return http.StatusTooManyRequests, err.Error()
 	case errors.Is(err, booking.ErrConflict),
 		errors.Is(err, auth.ErrEmailTaken),
 		errors.Is(err, auth.ErrStudentEmailTaken),
@@ -50,6 +57,7 @@ func Status(err error) (int, string) {
 		return http.StatusBadRequest, err.Error()
 	case errors.Is(err, booking.ErrTableNotFound),
 		errors.Is(err, booking.ErrNotFound),
+		errors.Is(err, booking.ErrGameNotFound),
 		errors.Is(err, payment.ErrNotFound),
 		errors.Is(err, auth.ErrUserNotFound):
 		return http.StatusNotFound, err.Error()
@@ -71,6 +79,10 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 	var tooSoon *auth.TooSoonError
 	if errors.As(err, &tooSoon) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(tooSoon.Wait.Seconds()))))
+	}
+	var limit *LimitError
+	if errors.As(err, &limit) {
+		retryAfter(w, limit.Wait)
 	}
 	if code == http.StatusInternalServerError {
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)

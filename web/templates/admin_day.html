@@ -1,14 +1,13 @@
 {{define "content"}}
-<h1>ตารางการจองรายวัน</h1>
-<p class="lead">ดูการจองของวันที่เลือก กดปุ่มในแต่ละแถวเมื่อลูกค้ามาถึง จ่ายเงิน หรือไม่มาตามนัด</p>
-{{template "staffnav" .}}
+<h1>การจองรายวัน</h1>
+<p class="lead">รายการจองทั้งหมดของวันที่เลือก เรียงตามเวลา ใช้ดูวันอื่นหรือย้อนหลัง ถ้าจะดูว่าตอนนี้ใครอยู่โต๊ะไหน ให้ไปที่ภาพรวมวันนี้</p>
 {{if .RefundCount}}<div class="notice notice-warn">มีเงินที่ต้องคืนลูกค้าค้างอยู่ {{.RefundCount}} รายการ <a href="/admin/refunds">ไปดูรายการ</a></div>{{end}}
 
-<form class="row" method="get" action="/admin" style="margin-bottom:1rem">
-  <a class="btn btn-small" href="/admin?date={{.Prev}}">วันก่อนหน้า</a>
+<form class="row" method="get" action="/admin/day" style="margin-bottom:1rem">
+  <a class="btn btn-small" href="/admin/day?date={{.Prev}}">วันก่อนหน้า</a>
   <label class="sr" for="day" hidden>วันที่</label>
-  <input id="day" type="date" name="date" value="{{.DayStr}}" style="width:auto" onchange="this.form.requestSubmit()">
-  <a class="btn btn-small" href="/admin?date={{.Next}}">วันถัดไป</a>
+  <input id="day" type="date" name="date" value="{{.DayStr}}" style="width:auto" data-autosubmit>
+  <a class="btn btn-small" href="/admin/day?date={{.Next}}">วันถัดไป</a>
   <strong>{{date .Day}}</strong>
 </form>
 
@@ -20,15 +19,16 @@
   {{range .Bookings}}
   <tr class="timeline-row">
     <td data-label="เวลา">{{clock .Start}} ถึง {{clock .End}}</td>
-    <td data-label="โต๊ะ">{{.TableCode}}, {{.PartySize}} คน{{if .StudentCount}} (นักศึกษา {{.StudentCount}}){{end}}</td>
+    <td data-label="โต๊ะ">{{.TableCode}}, {{.PartySize}} คน{{if .StudentCount}} (นักศึกษา {{.StudentCount}}){{end}}
+      {{with index $.Games .ID}}<div class="day-games"><svg class="icon"><use href="#i-d20"/></svg>{{range $i, $g := .}}{{if $i}}, {{end}}{{$g.Title}}{{end}}</div>{{end}}</td>
     <td data-label="ชื่อ"><a href="/bookings/{{.ID}}">{{.Name}}</a> <small>เลขที่ {{.ID}}</small></td>
-    <td data-label="สถานะ">{{status .Status}}</td>
+    <td data-label="สถานะ">{{status .Status}}{{if .Overdue $.Now}}<br><span class="status status-bad">เลยเวลาแล้ว ยังไม่ได้กดลูกค้ากลับ</span>{{end}}</td>
     <td class="num" data-label="ราคา / จ่ายแล้ว">{{baht .TotalAmount}} / {{baht .PaidAmount}}</td>
     <td>
       <div class="actions">
       {{if eq .Status "confirmed"}}
         <form method="post" action="/admin/bookings/{{.ID}}/status"><input type="hidden" name="date" value="{{$.DayStr}}"><input type="hidden" name="status" value="checked_in"><button class="btn-small btn-primary">ลูกค้ามาถึงแล้ว</button></form>
-        <form method="post" action="/admin/bookings/{{.ID}}/status" onsubmit="return confirm('บันทึกว่าลูกค้าไม่มาตามนัด');"><input type="hidden" name="date" value="{{$.DayStr}}"><input type="hidden" name="status" value="no_show"><button class="btn-small">ไม่มาตามนัด</button></form>
+        <form method="post" action="/admin/bookings/{{.ID}}/status" data-confirm="บันทึกว่า {{.Name}} ไม่มาตามนัดใช่ไหม โต๊ะจะว่างให้คนอื่นจองได้"><input type="hidden" name="date" value="{{$.DayStr}}"><input type="hidden" name="status" value="no_show"><button class="btn-small">ไม่มาตามนัด</button></form>
       {{end}}
       {{if or (eq .Status "pending_payment") (eq .Status "confirmed") (eq .Status "checked_in")}}
         {{$owed := sub .TotalAmount .PaidAmount}}
@@ -41,11 +41,18 @@
         </form>
         {{end}}
       {{end}}
+      {{if or (eq .Status "confirmed") (eq .Status "checked_in")}}
+        <form method="post" action="/admin/bookings/{{.ID}}/extend">
+          <input type="hidden" name="date" value="{{$.DayStr}}">
+          <select name="minutes" aria-label="เพิ่มเวลานานเท่าไร" class="select-small">{{range $.Extend}}<option value="{{.}}">{{dur .}}</option>{{end}}</select>
+          <button class="btn-small" data-confirm="เพิ่มเวลาให้โต๊ะ {{.TableCode}} ของ {{.Name}} ใช่ไหม ราคาส่วนที่เพิ่มคิดตามราคาโต๊ะต่อคนต่อชั่วโมง">เพิ่มเวลา</button>
+        </form>
+      {{end}}
       {{if eq .Status "checked_in"}}
         <form method="post" action="/admin/bookings/{{.ID}}/status"><input type="hidden" name="date" value="{{$.DayStr}}"><input type="hidden" name="status" value="completed"><button class="btn-small btn-primary">ลูกค้ากลับแล้ว</button></form>
       {{end}}
       {{if or (eq .Status "pending_payment") (eq .Status "confirmed")}}
-        <form method="post" action="/admin/bookings/{{.ID}}/cancel" onsubmit="return confirm('ยืนยันยกเลิกการจองนี้');">
+        <form method="post" action="/admin/bookings/{{.ID}}/cancel" data-confirm="ยกเลิกการจองเลขที่ {{.ID}} ของ {{.Name}} ใช่ไหม">
           <input type="hidden" name="date" value="{{$.DayStr}}">
           <label class="row" style="font-weight:400;margin:0;gap:.3rem"><input type="checkbox" name="refund" value="yes" style="width:auto;min-height:0" checked> คืนเงินที่จ่ายแล้ว</label>
           <button class="btn-small btn-danger">ยกเลิก</button>
@@ -62,19 +69,4 @@
 <div class="card">วันนี้ยังไม่มีการจอง</div>
 {{end}}
 
-<h2>จองให้ลูกค้าหน้าร้านหรือโทรมา</h2>
-<form class="card" method="post" action="/admin/walkin">
-  <input type="hidden" name="date" value="{{.DayStr}}">
-  <p class="muted">จองในวันที่เลือกด้านบน ({{date .Day}}) ราคานักศึกษาให้ใส่เมื่อดูบัตรแล้ว</p>
-  <div class="fields">
-    <div class="field"><label for="w-name">ชื่อลูกค้า</label><input id="w-name" name="name" required maxlength="100"></div>
-    <div class="field"><label for="w-table">โต๊ะ</label><select id="w-table" name="table">{{range .Tables}}<option value="{{.ID}}">{{.Code}} ({{.MinSeats}} ถึง {{.MaxSeats}} คน)</option>{{end}}</select></div>
-    <div class="field"><label for="w-start">เวลาเริ่ม</label><select id="w-start" name="start">{{range .Starts}}<option {{if eq . "18:00"}}selected{{end}}>{{.}}</option>{{end}}</select></div>
-    <div class="field"><label for="w-hours">นานกี่ชั่วโมง</label><select id="w-hours" name="hours">{{range .HourOptions}}<option value="{{.}}" {{if eq . "2"}}selected{{end}}>{{.}} ชั่วโมง</option>{{end}}</select></div>
-    <div class="field"><label for="w-party">จำนวนคน</label><input id="w-party" type="number" name="party" min="1" value="2"></div>
-    <div class="field"><label for="w-students">นักศึกษากี่คน</label><input id="w-students" type="number" name="students" min="0" value="0"></div>
-  </div>
-  <button class="btn-primary" type="submit">บันทึกการจอง</button>
-  <span class="hint">การจองจะรอมัดจำ 15 นาทีเหมือนลูกค้าจองเอง ถ้ารับเงินสดเลยให้กดรับเงินในตารางด้านบน</span>
-</form>
 {{end}}

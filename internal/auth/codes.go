@@ -62,6 +62,35 @@ func hashCode(code string) []byte {
 	return sum[:]
 }
 
+// codeWait says how long userID must wait before another code for purpose
+// may be sent: zero when one may be sent now. It applies both limits, one
+// code a minute and CodesPerHour an hour.
+func codeWait(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, userID int64, purpose Purpose) (time.Duration, error) {
+	var last, oldest time.Time
+	var lastHour int
+	err := q.QueryRow(ctx, `
+		SELECT COALESCE(max(created_at), 'epoch'), COALESCE(min(created_at), 'epoch'), count(*)
+		FROM email_codes
+		WHERE user_id = $1 AND purpose = $2 AND created_at > now() - interval '1 hour'`,
+		userID, purpose,
+	).Scan(&last, &oldest, &lastHour)
+	if err != nil {
+		return 0, fmt.Errorf("count codes: %w", err)
+	}
+	wait := CodeCooldown - time.Since(last)
+	if lastHour >= CodesPerHour {
+		wait = max(wait, time.Until(oldest.Add(time.Hour)))
+	}
+	return max(wait, 0), nil
+}
+
+// CodeWait is codeWait for pages that show a countdown on the resend button.
+func (st *Store) CodeWait(ctx context.Context, userID int64, purpose Purpose) (time.Duration, error) {
+	return codeWait(ctx, st.pool, userID, purpose)
+}
+
 // IssueCode makes a new code for userID and returns it, ready to email to
 // the address given. Only the newest code for a purpose can be used, so
 // asking again replaces the earlier one.
@@ -78,28 +107,12 @@ func (st *Store) IssueCode(ctx context.Context, userID int64, purpose Purpose, e
 		return "", fmt.Errorf("lock user %d: %w", userID, err)
 	}
 
-	var last time.Time
-	var lastHour int
-	err = tx.QueryRow(ctx, `
-		SELECT COALESCE(max(created_at), 'epoch'), count(*)
-		FROM email_codes
-		WHERE user_id = $1 AND purpose = $2 AND created_at > now() - interval '1 hour'`,
-		userID, purpose,
-	).Scan(&last, &lastHour)
+	wait, err := codeWait(ctx, tx, userID, purpose)
 	if err != nil {
-		return "", fmt.Errorf("count codes: %w", err)
+		return "", err
 	}
-	if wait := CodeCooldown - time.Since(last); wait > 0 {
+	if wait > 0 {
 		return "", &TooSoonError{Wait: wait}
-	}
-	if lastHour >= CodesPerHour {
-		var oldest time.Time
-		tx.QueryRow(ctx, `
-			SELECT min(created_at) FROM email_codes
-			WHERE user_id = $1 AND purpose = $2 AND created_at > now() - interval '1 hour'`,
-			userID, purpose,
-		).Scan(&oldest)
-		return "", &TooSoonError{Wait: time.Until(oldest.Add(time.Hour))}
 	}
 
 	code, err := newCode()

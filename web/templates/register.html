@@ -1,8 +1,9 @@
 {{define "content"}}
 <div class="narrow">
-<h1 style="display:flex;gap:.6rem;align-items:center"><svg class="icon" style="color:var(--primary)"><use href="#i-user"/></svg>สมัครสมาชิก</h1>
+<h1 style="display:flex;gap:.6rem;align-items:center"><svg class="icon" style="color:var(--primary)"><use href="#i-user"/></svg>สร้างบัญชี</h1>
 <p class="lead">กรอกข้อมูลด้านล่าง แล้วเราจะส่งรหัส 6 หลักไปที่อีเมลเพื่อยืนยันว่าอีเมลนี้เป็นของคุณ</p>
 <form class="parchment" method="post" action="/register">
+  <div class="hp" aria-hidden="true"><label for="website">เว็บไซต์ (ไม่ต้องกรอก)</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
   <div class="field">
     <label for="name">ชื่อที่ให้ร้านเรียก</label>
     <input id="name" name="name" value="{{with .Form}}{{.DisplayName}}{{end}}" maxlength="100" autocomplete="nickname" placeholder="เช่น พลอย" required>
@@ -21,7 +22,7 @@
     <input id="phone" type="tel" name="phone" value="{{with .Form}}{{.Phone}}{{end}}" autocomplete="tel" placeholder="เช่น 0812345678">
     <span class="hint">ร้านใช้ติดต่อเมื่อมีเหตุต้องเลื่อนหรือยกเลิกเท่านั้น</span>
   </div>
-  <button class="btn-primary btn-block" type="submit">สมัครสมาชิก</button>
+  <button class="btn-primary btn-block" type="submit">สร้างบัญชี</button>
 </form>
 <p>มีบัญชีอยู่แล้ว <a href="/login">เข้าสู่ระบบ</a></p>
 </div>

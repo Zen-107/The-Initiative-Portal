@@ -24,6 +24,8 @@ var thaiMessages = map[string]string{
 	"user not found":                                                                        "ไม่พบผู้ใช้นี้",
 	"the number of students must be between 0 and the party size":                           "จำนวนนักศึกษาต้องไม่เกินจำนวนคนทั้งหมด",
 	"an account with this email already exists":                                             "อีเมลนี้มีบัญชีอยู่แล้ว ลองเข้าสู่ระบบ หรือกดลืมรหัสผ่าน",
+	"too many attempts, please try again later":                                             "ลองหลายครั้งเกินไปจากเครื่องนี้ รอสักครู่แล้วลองใหม่",
+	"the form could not be accepted, please try again":                                      "ส่งฟอร์มไม่สำเร็จ ลองใหม่อีกครั้ง",
 	"email or password is incorrect":                                                        "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
 	"email is not a valid address":                                                          "รูปแบบอีเมลไม่ถูกต้อง ตัวอย่างที่ถูกคือ name@example.com",
 	"password must be at least 8 characters":                                                "รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร",

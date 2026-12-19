@@ -23,12 +23,13 @@
       <dt>โต๊ะ</dt><dd>{{$b.TableCode}}</dd>
       <dt>ชื่อผู้จอง</dt><dd>{{$b.Name}}</dd>
       <dt>จำนวนคน</dt><dd>{{$b.PartySize}} คน{{if $b.StudentCount}} (นักศึกษา {{$b.StudentCount}} คน){{end}}</dd>
+      <dt>เกมที่จองไว้</dt><dd>{{range $i, $g := .Games}}{{if $i}}, {{end}}<a href="/games/{{$g.ID}}">{{$g.Title}}</a>{{else}}ไม่ได้เลือกเกม เลือกเกมที่ร้านได้{{end}}</dd>
     </dl>
     <div class="money">
       <div><div class="label">ราคารวม</div><div class="value">{{baht $b.TotalAmount}}</div><div class="how">คิดตอนจอง จากราคาต่อคนต่อชั่วโมงของโต๊ะนี้</div></div>
-      <div><div class="label">มัดจำ</div><div class="value">{{baht $b.DepositAmount}}</div><div class="how">{{.Deposit}}% ของราคารวม</div></div>
+      {{if $b.DepositAmount}}<div><div class="label">มัดจำ</div><div class="value">{{baht $b.DepositAmount}}</div><div class="how">{{.Deposit}}% ของราคารวม</div></div>{{end}}
       <div><div class="label">จ่ายแล้ว</div><div class="value">{{baht $b.PaidAmount}}</div><div class="how">ทุกรายการที่จ่ายสำเร็จ หักส่วนที่คืนแล้ว</div></div>
-      <div><div class="label">ค้างจ่าย</div><div class="value">{{baht .Owed}}</div><div class="how">ราคารวมลบยอดที่จ่ายแล้ว จ่ายที่ร้านได้</div></div>
+      <div><div class="label">ค้างจ่าย</div><div class="value">{{baht .Owed}}</div><div class="how">ราคารวมลบยอดที่จ่ายแล้ว จ่ายที่เคาน์เตอร์ตอนกลับ ถ้าเพิ่มเวลาที่ร้าน ยอดนี้จะเพิ่มตาม</div></div>
     </div>
   </div>
 </div>
@@ -79,12 +80,14 @@
 {{if .CanCancel}}
 <h2>ยกเลิกการจอง</h2>
 <div class="card">
-  {{if .Refundable}}
+  {{if eq $b.PaidAmount 0}}
+    <p>ยังไม่ได้จ่ายเงิน ยกเลิกได้เลยโดยไม่มีค่าใช้จ่าย ไปไม่ได้แล้วกดยกเลิกไว้ โต๊ะจะได้ว่างให้คนอื่น</p>
+  {{else if .Refundable}}
     <p>ตอนนี้ยังห่างจากเวลาเริ่มมากกว่า {{.RefundHour}} ชั่วโมง ถ้ายกเลิกจะได้เงินที่จ่ายไปคืนเต็มจำนวน{{if gt $b.PaidAmount 0}} ({{baht $b.PaidAmount}}){{end}}</p>
   {{else}}
     <p>เหลือเวลาไม่ถึง {{.RefundHour}} ชั่วโมงก่อนเริ่ม ถ้ายกเลิกตอนนี้ร้านขอเก็บเงินที่จ่ายแล้วไว้{{if gt $b.PaidAmount 0}} ({{baht $b.PaidAmount}}){{end}}</p>
   {{end}}
-  <form method="post" action="/bookings/{{$b.ID}}/cancel" onsubmit="return confirm('ยืนยันยกเลิกการจองนี้');">
+  <form method="post" action="/bookings/{{$b.ID}}/cancel" data-confirm="ยกเลิกการจองเลขที่ {{$b.ID}} ใช่ไหม {{if eq $b.PaidAmount 0}}ยังไม่ได้จ่ายเงิน จึงไม่มีเงินต้องคืน{{else if .Refundable}}เงินที่จ่ายแล้ว {{baht $b.PaidAmount}} จะได้คืนเต็มจำนวน{{else}}เหลือไม่ถึง {{.RefundHour}} ชั่วโมง ร้านจะเก็บเงินที่จ่ายแล้ว {{baht $b.PaidAmount}} ไว้{{end}}">
     <div class="field">
       <label for="reason">เหตุผล (ไม่ใส่ก็ได้)</label>
       <input id="reason" name="reason" maxlength="200" placeholder="เช่น เพื่อนไม่ว่าง">

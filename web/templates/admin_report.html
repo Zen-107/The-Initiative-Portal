@@ -1,7 +1,6 @@
 {{define "content"}}
 <h1>รายงานรายได้และการใช้โต๊ะ</h1>
 <p class="lead">เลือกช่วงวันที่ แล้วดูเงินเข้า เงินคืน และว่าโต๊ะถูกใช้ไปกี่เปอร์เซ็นต์ของเวลาที่ร้านเปิด</p>
-{{template "staffnav" .}}
 <form class="row" method="get" action="/admin/report" style="margin-bottom:1rem">
   <label for="from" style="margin:0">ตั้งแต่</label><input id="from" type="date" name="from" value="{{.From}}" style="width:auto">
   <label for="to" style="margin:0">ถึง</label><input id="to" type="date" name="to" value="{{.To}}" style="width:auto">

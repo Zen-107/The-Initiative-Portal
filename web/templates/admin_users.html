@@ -1,7 +1,6 @@
 {{define "content"}}
 <h1>ผู้ใช้และสิทธิ์</h1>
 <p class="lead">ค้นหาผู้ใช้ด้วยชื่อหรืออีเมล แล้วเปลี่ยนสิทธิ์ได้ คนที่ถูกเปลี่ยนสิทธิ์จะถูกออกจากระบบเพื่อให้สิทธิ์ใหม่มีผลทันที</p>
-{{template "staffnav" .}}
 <form class="row" method="get" action="/admin/users" style="margin-bottom:1rem">
   <label for="q" style="margin:0">ค้นหา</label>
   <input id="q" name="q" value="{{.Q}}" placeholder="ชื่อหรืออีเมล" style="max-width:20rem">

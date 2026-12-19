@@ -1,7 +1,6 @@
 {{define "content"}}
 <h1>บันทึกการทำรายการ</h1>
 <p class="lead">ทุกการเปลี่ยนแปลงสำคัญถูกบันทึกไว้ว่าใครทำ ทำเมื่อไร และค่าก่อนกับหลังเปลี่ยน แสดง 200 รายการล่าสุด</p>
-{{template "staffnav" .}}
 <form class="row" method="get" action="/admin/audit" style="margin-bottom:1rem">
   <label for="entity" style="margin:0">ดูเฉพาะ</label>
   <select id="entity" name="entity" style="width:auto">

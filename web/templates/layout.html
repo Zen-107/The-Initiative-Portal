@@ -1,42 +1,77 @@
 {{define "layout"}}<!DOCTYPE html>
-<html lang="th" data-theme="night">
+<html lang="th">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} | The Initiative Portal</title>
-<meta name="description" content="ร้านบอร์ดเกม The Initiative Portal จองโต๊ะล่วงหน้า ดูโต๊ะว่างและราคาได้ทันที">
+<meta name="description" content="ร้านบอร์ดเกม The Initiative Portal ดูเกมในร้าน จองโต๊ะล่วงหน้า และเลือกเกมที่อยากเล่นไว้ก่อนมาได้เลย">
 <meta name="theme-color" content="#1f1131">
+<meta name="color-scheme" content="dark">
 <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
-<script src="/static/theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Creepster&family=Mitr:wght@400;500&family=Sarabun:wght@400;600&display=swap">
 <link rel="stylesheet" href="/static/site.css">
 <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
+<script src="/static/site.js" defer></script>
 </head>
-<body hx-boost="true">
+<body hx-boost="true"{{if .Backoffice}} class="bo-body"{{end}}>
 {{template "icons"}}
+{{if .Backoffice}}
+<div class="bo">
+  <aside class="bo-side" aria-label="เมนูหลังร้าน">
+    <a class="brand" href="/admin"><svg class="icon moon"><use href="#i-moon"/></svg>หลังร้าน</a>
+    <p class="bo-who">{{.User.DisplayName}}<br><small>{{role .User.Role}}</small></p>
+    <nav class="bo-nav">
+      <p class="bo-group">งานหน้าร้าน</p>
+      <a href="/admin" {{if eq .Path "/admin"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-home"/></svg>ภาพรวมวันนี้</a>
+      <a href="/admin/day" {{if eq .Path "/admin/day"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-calendar"/></svg>การจองรายวัน</a>
+      <a href="/admin/customers" {{if eq .Path "/admin/customers"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>ลูกค้าและนักศึกษา</a>
+      <a href="/admin/games" {{if eq .Path "/admin/games"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-d20"/></svg>บอร์ดเกม</a>
+      <a href="/admin/refunds" {{if eq .Path "/admin/refunds"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-coin"/></svg>เงินที่ต้องคืน</a>
+      <a href="/admin/audit" {{if eq .Path "/admin/audit"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-scroll"/></svg>บันทึกการทำรายการ</a>
+      {{if eq .User.Role "admin"}}
+      <p class="bo-group">เจ้าของร้าน</p>
+      <a href="/admin/shop" {{if eq .Path "/admin/shop"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-pin"/></svg>โต๊ะ ราคา เวลาเปิด</a>
+      <a href="/admin/users" {{if eq .Path "/admin/users"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-user"/></svg>บัญชีและสิทธิ์</a>
+      <a href="/admin/report" {{if eq .Path "/admin/report"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-ticket"/></svg>รายงานรายได้</a>
+      {{end}}
+      <p class="bo-group">อื่น ๆ</p>
+      <a href="/" ><svg class="icon"><use href="#i-search"/></svg>ดูหน้าร้านแบบลูกค้า</a>
+      <a href="/account" {{if eq .Path "/account"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-user"/></svg>บัญชีของฉัน</a>
+    </nav>
+    <form method="post" action="/logout"><button class="btn-small bo-logout" type="submit">ออกจากระบบ</button></form>
+  </aside>
+  <main class="bo-main">
+    {{with .Error}}<div class="notice notice-bad" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>{{.}}</div></div>{{end}}
+    {{template "content" .}}
+  </main>
+</div>
+{{else}}
+{{if .Preview}}
+<div class="preview-bar" role="note">
+  <p><svg class="icon"><use href="#i-shield"/></svg>คุณกำลังดูหน้าร้านแบบที่ลูกค้าเห็น บัญชีพนักงานกดจองไม่ได้</p>
+  <a class="btn btn-small btn-primary" href="/admin">กลับไปหลังร้าน</a>
+</div>
+{{end}}
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="/"><svg class="icon moon"><use href="#i-moon"/></svg>The Initiative Portal</a>
     <nav class="nav tabs" aria-label="เมนูหลัก">
       <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-home"/></svg>หน้าแรก</a>
+      <a href="/games" {{if eq .Path "/games"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-d20"/></svg>บอร์ดเกม</a>
       <a href="/book" {{if eq .Path "/book"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-dice"/></svg>จองโต๊ะ</a>
-      {{with .User}}
+      {{with .User}}{{if not .Role.IsStaff}}
         <a href="/bookings" {{if eq $.Path "/bookings"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-ticket"/></svg>การจองของฉัน</a>
         <a href="/account" {{if eq $.Path "/account"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-user"/></svg>บัญชี</a>
-        {{if .Role.IsStaff}}<a href="/admin" {{if eq $.Path "/admin"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-shield"/></svg>หลังร้าน</a>{{end}}
+        {{end}}
       {{else}}
         <a href="/login" {{if eq .Path "/login"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-login"/></svg>เข้าสู่ระบบ</a>
-        <a href="/register" {{if eq .Path "/register"}}aria-current="page"{{end}}><svg class="icon"><use href="#i-user"/></svg>สมัครสมาชิก</a>
       {{end}}
     </nav>
     <div class="nav tools">
-      {{if .User}}<form class="wide" method="post" action="/logout"><button class="btn-link" type="submit">ออกจากระบบ</button></form>{{end}}
-      <button class="btn-small" type="button" onclick="toggleTheme()">
-        <span class="if-night"><svg class="icon"><use href="#i-sun"/></svg><span class="wide">โหมด</span>กลางวัน</span>
-        <span class="if-day"><svg class="icon"><use href="#i-moon"/></svg><span class="wide">โหมด</span>กลางคืน</span>
-      </button>
+      {{if .User}}<form class="wide" method="post" action="/logout"><button class="btn-link" type="submit">ออกจากระบบ</button></form>
+      {{else}}<a class="btn btn-small btn-primary" href="/register">สร้างบัญชี</a>{{end}}
     </div>
   </div>
 </header>
@@ -44,36 +79,79 @@
   {{with .User}}{{if and (not .EmailVerified) (ne $.Path "/verify")}}
     <div class="notice notice-warn"><svg class="icon"><use href="#i-alert"/></svg><div>บัญชีนี้ยังไม่ได้ยืนยันอีเมล จะจองโต๊ะได้หลังยืนยัน <a href="/verify">ไปกรอกรหัสยืนยัน</a></div></div>
   {{end}}{{end}}
-  {{with .Notice}}<div class="notice notice-good" role="status"><svg class="icon"><use href="#i-check"/></svg><div>{{.}}</div></div>{{end}}
   {{with .Error}}<div class="notice notice-bad" role="alert"><svg class="icon"><use href="#i-alert"/></svg><div>{{.}}</div></div>{{end}}
   {{template "content" .}}
 </main>
 <footer>
   <div class="footer-inner">
     <div class="brand"><svg class="icon moon"><use href="#i-moon"/></svg>The Initiative Portal</div>
-    <p style="margin:0">ร้านบอร์ดเกมยามค่ำคืน เวลาทั้งหมดในเว็บเป็นเวลาประเทศไทย</p>
+    <p>ร้านบอร์ดเกมยามค่ำคืน เวลาทั้งหมดในเว็บเป็นเวลาประเทศไทย</p>
+    <nav class="footer-links" aria-label="ลิงก์ท้ายหน้า"><a href="/games">บอร์ดเกมในร้าน</a><a href="/book">จองโต๊ะ</a><a href="/#membership">สมาชิกรายเดือน</a></nav>
+    <p class="fineprint">เว็บนี้เป็นเดโมเพื่อการเรียนรู้ ยังไม่มีการเก็บเงินจริง ภาพปกเกมเป็นลิขสิทธิ์ของผู้จัดจำหน่ายแต่ละราย</p>
   </div>
 </footer>
+{{end}}
+<div class="toasts" aria-live="polite">
+  {{with .Notice}}<div class="toast" role="status"><svg class="icon"><use href="#i-check"/></svg><p>{{.}}</p><button class="toast-close" type="button">ปิด</button></div>{{end}}
+</div>
+<dialog class="confirm" id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"><svg class="icon"><use href="#i-alert"/></svg>ยืนยันอีกครั้ง</h2>
+    <p class="confirm-text"></p>
+    <div class="row confirm-actions">
+      <button class="btn-small" value="no" type="submit">กลับไปก่อน</button>
+      <button class="btn-small btn-primary" value="yes" type="submit">ยืนยัน</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>{{end}}
 
-{{define "staffnav"}}
-<nav class="staffnav" aria-label="เมนูหลังร้าน">
-  <a href="/admin" {{if eq .Path "/admin"}}aria-current="page"{{end}}>ตารางรายวัน</a>
-  <a href="/admin/refunds" {{if eq .Path "/admin/refunds"}}aria-current="page"{{end}}>เงินที่ต้องคืน</a>
-  <a href="/admin/audit" {{if eq .Path "/admin/audit"}}aria-current="page"{{end}}>บันทึกการทำรายการ</a>
-  {{if eq .User.Role "admin"}}
-  <a href="/admin/shop" {{if eq .Path "/admin/shop"}}aria-current="page"{{end}}>จัดการร้าน</a>
-  <a href="/admin/users" {{if eq .Path "/admin/users"}}aria-current="page"{{end}}>ผู้ใช้และสิทธิ์</a>
-  <a href="/admin/report" {{if eq .Path "/admin/report"}}aria-current="page"{{end}}>รายงาน</a>
+
+{{define "gamecard"}}
+<a class="game-card" href="/games/{{.ID}}">
+  <div class="game-cover">
+    {{if .Image}}<img src="/static/games/{{.Image}}" alt="ปกเกม {{.Title}}" loading="lazy" width="320" height="320">
+    {{else}}<div class="game-cover-blank"><svg class="icon"><use href="#i-d20"/></svg></div>{{end}}
+    {{with .Category}}<span class="game-tag">{{.}}</span>{{end}}
+  </div>
+  <div class="game-body">
+    <h3>{{.Title}}</h3>
+    <div class="game-meta">
+      <span><svg class="icon"><use href="#i-users"/></svg>{{players .}}</span>
+      <span><svg class="icon"><use href="#i-hourglass"/></svg>{{playtime .}}</span>
+    </div>
+    <div class="level level-{{.Difficulty}}" title="ความยาก {{level .Difficulty}}"><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span>ความยาก {{level .Difficulty}}</div>
+  </div>
+</a>
+{{end}}
+
+{{define "rules"}}
+<h3><svg class="icon"><use href="#i-scroll"/></svg> กติกาการจอง</h3>
+<ol class="rules">
+  <li>จองได้ครั้งละ 1 ถึง 6 ชั่วโมง เริ่มต้นชั่วโมงหรือครึ่งชั่วโมง จองล่วงหน้าได้ไม่เกิน 60 วัน</li>
+  {{if .Deposit}}
+  <li>กดจองแล้วระบบกันโต๊ะไว้ 15 นาที จ่ายมัดจำ {{.Deposit}}% ภายในเวลานั้น ไม่อย่างนั้นโต๊ะจะว่างให้คนอื่น</li>
+  <li>ยกเลิกก่อนเวลาเริ่มอย่างน้อย 24 ชั่วโมง ได้มัดจำคืนเต็มจำนวน ช้ากว่านั้นร้านขอเก็บมัดจำไว้</li>
+  {{else}}
+  <li>กดจองแล้วการจองยืนยันทันที ไม่ต้องจ่ายอะไรล่วงหน้า จ่ายทั้งหมดที่ร้านตอนกลับ</li>
+  <li>บัญชีหนึ่งมีการจองที่ยังไม่ถึงเวลาได้ไม่เกิน {{.MaxUpcoming}} รายการ ไปไม่ได้ให้กดยกเลิกในหน้าการจองก่อนถึงเวลา โต๊ะจะได้ว่างให้คนอื่น</li>
   {{end}}
-</nav>
+  <li>เลือกเกมได้สูงสุด 3 เกม เวลาเล่นรวมขั้นต่ำต้องไม่เกินเวลาที่จอง</li>
+  <li>อยากเล่นต่อตอนอยู่ที่ร้าน บอกพนักงานได้เลย ถ้าโต๊ะยังว่าง พนักงานเพิ่มเวลาให้ได้ทันที</li>
+  <li>จองราคานักศึกษา พกบัตรนักศึกษามาด้วย พนักงานจะขอดูที่หน้าร้าน</li>
+</ol>
 {{end}}
 
 {{define "icons"}}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-d20" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7Z"/><path d="M12 2 7.5 9.5h9Z M3 7l4.5 2.5L12 22l4.5-12.5L21 7M7.5 9.5 3 17M16.5 9.5 21 17M7.5 9.5 12 17l4.5-7.5M3 17h18"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5Z"/><path d="M5 19h14"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6 2h12M6 22h12M7 2c0 5 10 5 10 10S7 17 7 22M17 2c0 5-10 5-10 10s10 5 10 10"/></symbol>
+  <symbol id="i-sword" viewBox="0 0 24 24"><path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></symbol>
   <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="16" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="16" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="16" r="1.2" fill="currentColor"/></symbol>
   <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>

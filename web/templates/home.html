@@ -2,43 +2,81 @@
 <section class="hero">
   {{template "bat" "b1"}}
   {{template "bat" "b2"}}
+  {{template "bat" "b3"}}
   <div class="hero-inner">
+    <p class="hero-kicker">ร้านบอร์ดเกมยามค่ำคืน เปิดถึงสี่ทุ่ม</p>
     <h1>The Initiative Portal</h1>
-    <p>ร้านบอร์ดเกมยามค่ำคืน เลือกวันและเวลาที่จะมา ดูโต๊ะว่างพร้อมราคา แล้วจ่ายมัดจำ {{.Deposit}}% เพื่อจองที่นั่งไว้ได้เลย</p>
+    <p>มีบอร์ดเกมให้เลือก {{.GameCount}} เกม ตั้งแต่เกมปาร์ตี้หัวเราะทั้งโต๊ะไปจนถึงเกมวางแผนหนัก ๆ เลือกเวลา จองโต๊ะ และบอกเราได้เลยว่าอยากเล่นเกมไหน เราจะเตรียมไว้ให้บนโต๊ะ</p>
     <div class="row">
-      <a class="btn btn-primary btn-big" href="/book"><svg class="icon"><use href="#i-dice"/></svg>หาโต๊ะว่าง</a>
-      <a class="btn btn-secondary btn-big" href="#tables"><svg class="icon"><use href="#i-coin"/></svg>ดูโต๊ะและราคา</a>
+      <a class="btn btn-primary btn-big" href="/book"><svg class="icon"><use href="#i-dice"/></svg>จองโต๊ะเลย</a>
+      <a class="btn btn-secondary btn-big" href="/games"><svg class="icon"><use href="#i-d20"/></svg>ดูเกมทั้งหมด</a>
     </div>
   </div>
 </section>
 
+<div class="stat-strip">
+  <div><span class="stat-value">{{.GameCount}} เกม</span><span class="stat-label">บนชั้นตอนนี้</span><span class="stat-how">นับเฉพาะเกมที่เปิดให้เล่น</span></div>
+  <div><span class="stat-value">{{len .Tables}} โต๊ะ</span><span class="stat-label">ในร้าน</span><span class="stat-how">นับโต๊ะที่เปิดรับจอง</span></div>
+  <div>{{range .Hours}}{{if eq .Weekday $.Today}}<span class="stat-value">{{minutes .Opens}} ถึง {{minutes .Closes}}</span><span class="stat-label">เวลาเปิดวันนี้</span>{{end}}{{end}}<span class="stat-how">ตามตารางเวลาเปิดร้านด้านล่าง</span></div>
+  {{if .Deposit}}<div><span class="stat-value">{{.Deposit}}%</span><span class="stat-label">มัดจำตอนจอง</span><span class="stat-how">ของราคารวม ที่เหลือจ่ายที่ร้าน</span></div>
+  {{else}}<div><span class="stat-value">จ่ายที่ร้าน</span><span class="stat-label">ไม่ต้องจ่ายล่วงหน้า</span><span class="stat-how">จองแล้วยืนยันทันที จ่ายตามเวลาที่เล่นจริงตอนกลับ</span></div>{{end}}
+</div>
+
 <div class="section-title">
-  <h2>จองง่าย <span class="accent-lime">3 ขั้นตอน</span></h2>
-  <p>ทำจากมือถือได้ทั้งหมด ไม่ต้องโทรมาร้าน</p>
+  <span class="ornament" aria-hidden="true"><svg class="icon"><use href="#i-d20"/></svg></span>
+  <h2>เกมบน<span class="accent-lime">ชั้นของเรา</span></h2>
+  <p>กดที่เกมเพื่ออ่านว่าเล่นยังไง เหมาะกับกี่คน แล้วจองโต๊ะพร้อมเกมนั้นได้ทันที</p>
+</div>
+<div class="game-grid">
+  {{range .Shelf}}{{template "gamecard" .}}{{end}}
+</div>
+<p class="center"><a class="btn btn-big" href="/games"><svg class="icon"><use href="#i-book"/></svg>ดูเกมทั้งหมด {{.GameCount}} เกม</a></p>
+
+<div class="section-title">
+  <span class="ornament" aria-hidden="true"><svg class="icon"><use href="#i-scroll"/></svg></span>
+  <h2>จองง่าย <span class="accent-pink">3 ขั้นตอน</span></h2>
+  <p>ทำจากมือถือหรือคอมได้ทั้งหมด ไม่ต้องโทรมาร้าน</p>
 </div>
 <div class="steps">
   <div class="card step">
-    <h3><svg class="icon"><use href="#i-calendar"/></svg>เลือกวันและเวลา</h3>
-    <p class="muted" style="margin:0">บอกว่าจะมากี่โมง อยู่กี่ชั่วโมง มากันกี่คน ระบบจะแสดงโต๊ะที่ว่างและนั่งพอดีทันที</p>
+    <h3><svg class="icon"><use href="#i-calendar"/></svg>เลือกวัน เวลา และเกม</h3>
+    <p class="muted">บอกว่าจะมากี่โมง อยู่กี่ชั่วโมง มากันกี่คน แล้วเลือกเกมที่อยากเล่นได้สูงสุด 3 เกม ระบบบอกให้ว่าเวลาที่จองพอเล่นครบไหม</p>
   </div>
   <div class="card step">
     <h3><svg class="icon"><use href="#i-dice"/></svg>เลือกโต๊ะแล้วกดจอง</h3>
-    <p class="muted" style="margin:0">แต่ละโต๊ะบอกราคารวมและวิธีคิดไว้ชัด ๆ กดจองแล้วระบบกันโต๊ะไว้ให้ 15 นาที</p>
+    <p class="muted">แต่ละโต๊ะบอกราคารวมและวิธีคิดไว้ชัดเจน{{if .Deposit}} กดจองแล้วระบบกันโต๊ะไว้ให้ 15 นาทีเพื่อจ่ายมัดจำ{{else}} กดจองแล้วการจองยืนยันทันที จะจองจากห้องเรียนหรือจากบ้านก็ได้{{end}}</p>
   </div>
   <div class="card step">
+    {{if .Deposit}}
     <h3><svg class="icon"><use href="#i-coin"/></svg>จ่ายมัดจำ {{.Deposit}}%</h3>
-    <p class="muted" style="margin:0">จ่ายผ่านพร้อมเพย์ การจองยืนยันทันที ส่วนที่เหลือจ่ายที่ร้านตอนมาเล่น</p>
+    <p class="muted">จ่ายผ่านพร้อมเพย์ การจองยืนยันทันที มาถึงร้านแล้วเกมที่เลือกจะรออยู่บนโต๊ะ</p>
+    {{else}}
+    <h3><svg class="icon"><use href="#i-coin"/></svg>มาถึงร้าน เล่น แล้วจ่ายตอนกลับ</h3>
+    <p class="muted">แจ้งชื่อหรือเลขการจองกับพนักงาน เกมที่เลือกจะรออยู่บนโต๊ะ จ่ายเงินที่เคาน์เตอร์ตอนกลับ</p>
+    {{end}}
   </div>
 </div>
 
+<section class="membership" id="membership">
+  <div class="membership-badge" aria-hidden="true"><svg class="icon"><use href="#i-crown"/></svg></div>
+  <h2>สมาชิกรายเดือน</h2>
+  <p class="membership-price"><strong>{{baht .Membership.Price}}</strong> ต่อ 30 วัน</p>
+  <p class="muted">จ่ายครั้งเดียว มาเล่นได้ทั้งเดือน เหมาะกับคนที่มาร้านเกินสัปดาห์ละครั้ง ถ้ามาเล่นคนละ 60 บาทต่อชั่วโมง ครั้งละ 3 ชั่วโมง มาแค่ 3 ครั้งก็เกินค่าสมาชิกแล้ว</p>
+  <ul class="perks">
+    {{range .Membership.Perks}}<li><svg class="icon"><use href="#i-check"/></svg>{{.}}</li>{{end}}
+  </ul>
+  <p class="membership-how">สมัครได้ที่เคาน์เตอร์หน้าร้าน ตอนนี้ยังสมัครผ่านเว็บไม่ได้</p>
+</section>
+
 <div class="section-title" id="tables">
-  <h2>โต๊ะและ<span class="accent-pink">ราคา</span></h2>
-  <p>ราคาต่อคนต่อชั่วโมง ราคารวมคือราคาต่อคนคูณจำนวนคนคูณจำนวนชั่วโมง</p>
+  <span class="ornament" aria-hidden="true"><svg class="icon"><use href="#i-coin"/></svg></span>
+  <h2>โต๊ะและ<span class="accent-lime">ราคา</span></h2>
+  <p>ราคาต่อคนต่อชั่วโมง ราคารวมคือราคาต่อคน คูณจำนวนคน คูณจำนวนชั่วโมง</p>
 </div>
 <div class="grid">
 {{range .Tables}}
   <div class="parchment table-card">
-    <div class="row" style="justify-content:space-between">
+    <div class="row spread">
       <span class="code">โต๊ะ {{.Code}}</span>
       {{with .Zone}}<span class="zone">{{.}}</span>{{end}}
     </div>
@@ -50,34 +88,30 @@
   <div class="card empty">ร้านยังไม่ได้เพิ่มโต๊ะ</div>
 {{end}}
 </div>
-<p class="muted" style="margin-top:1rem">ราคานักศึกษาใช้ได้เมื่อยืนยันอีเมลมหาวิทยาลัย (.ac.th) ในหน้าบัญชีแล้ว และพนักงานจะขอดูบัตรนักศึกษาที่หน้าร้าน</p>
+<p class="muted note">ราคานักศึกษาใช้ได้เมื่อยืนยันอีเมลมหาวิทยาลัย (.ac.th) ในหน้าบัญชี หรือให้พนักงานดูบัตรนักศึกษาแล้วยืนยันให้ที่หน้าร้าน</p>
 
 <div class="section-title">
-  <h2>เวลาเปิดร้านและ<span class="accent-lime">กติกา</span></h2>
-  <p>อ่านก่อนจองสักนิด จะได้ไม่พลาด</p>
+  <span class="ornament" aria-hidden="true"><svg class="icon"><use href="#i-clock"/></svg></span>
+  <h2>เวลาเปิดร้านและ<span class="accent-pink">กติกา</span></h2>
+  <p>กติกาเดียวกันนี้แสดงอีกครั้งในหน้าจองโต๊ะ ก่อนกดยืนยัน</p>
 </div>
-<div class="grid">
-  <div class="parchment" style="padding:1.35rem">
+<div class="grid two">
+  <div class="parchment">
     <h3><svg class="icon"><use href="#i-clock"/></svg> เวลาเปิดร้าน</h3>
     <dl class="hours">
-    {{range .Hours}}<dt>{{weekday .Weekday}}</dt><dd>{{minutes .Opens}} ถึง {{minutes .Closes}} น.</dd>{{end}}
+    {{range .Hours}}<dt {{if eq .Weekday $.Today}}class="today"{{end}}>{{weekday .Weekday}}</dt><dd {{if eq .Weekday $.Today}}class="today"{{end}}>{{minutes .Opens}} ถึง {{minutes .Closes}} น.</dd>{{end}}
     </dl>
     {{if .Closures}}
-      <h3 style="margin-top:1rem">วันปิดพิเศษ</h3>
-      <ul style="margin:0;padding-left:1.2rem">{{range .Closures}}<li>{{daytime .Start}} ถึง {{daytime .End}}{{with .Reason}} ({{.}}){{end}}</li>{{end}}</ul>
+      <h3 class="mt">วันปิดพิเศษ</h3>
+      <ul class="plain">{{range .Closures}}<li>{{daytime .Start}} ถึง {{daytime .End}}{{with .Reason}} ({{.}}){{end}}</li>{{end}}</ul>
     {{end}}
   </div>
-  <div class="parchment" style="padding:1.35rem">
-    <h3><svg class="icon"><use href="#i-scroll"/></svg> กติกาการจอง</h3>
-    <p>จองได้ครั้งละ 1 ถึง 6 ชั่วโมง เริ่มที่ต้นชั่วโมงหรือครึ่งชั่วโมง และจองล่วงหน้าได้ไม่เกิน 60 วัน</p>
-    <p>หลังกดจอง ระบบกันโต๊ะไว้ให้ 15 นาที ถ้าไม่จ่ายมัดจำภายในเวลานี้ โต๊ะจะว่างให้คนอื่นจองต่อ</p>
-    <p style="margin:0">ยกเลิกก่อนเวลาเริ่มอย่างน้อย 24 ชั่วโมงได้เงินมัดจำคืนเต็มจำนวน ถ้ายกเลิกช้ากว่านั้นร้านขอเก็บมัดจำไว้</p>
-  </div>
+  <div class="parchment">{{template "rules" .}}</div>
 </div>
 
-<div class="section-title">
+<section class="final-cta">
   <h2>พร้อมทอยลูกเต๋าแล้วใช่ไหม</h2>
   <p>เลือกเวลาแล้วดูว่าคืนนี้มีโต๊ะไหนว่าง</p>
-</div>
-<p style="text-align:center"><a class="btn btn-primary btn-big" href="/book"><svg class="icon"><use href="#i-dice"/></svg>หาโต๊ะว่าง</a></p>
+  <a class="btn btn-primary btn-big" href="/book"><svg class="icon"><use href="#i-dice"/></svg>จองโต๊ะเลย</a>
+</section>
 {{end}}

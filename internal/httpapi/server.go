@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/Zen-107/The-Initiative-Portal/internal/auth"
 	"github.com/Zen-107/The-Initiative-Portal/internal/booking"
@@ -31,7 +30,7 @@ type Config struct {
 
 type server struct {
 	Config
-	logins *auth.Limiter
+	guard *guard
 }
 
 // Handler is the website and the API, plus the user loading that every
@@ -47,8 +46,7 @@ type Handler struct {
 func New(cfg Config) *Handler {
 	s := &server{
 		Config: cfg,
-		// 5 wrong passwords for one email from one address, then wait 15 minutes.
-		logins: auth.NewLimiter(5, 15*time.Minute),
+		guard:  newGuard(),
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)
@@ -70,7 +68,7 @@ func New(cfg Config) *Handler {
 // Webhooks come from the provider's servers, not a browser, so they send
 // neither header and pass.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	http.NewCrossOriginProtection().Handler(h.s.loadUser(h.Mux)).ServeHTTP(w, r)
+	securityHeaders(http.NewCrossOriginProtection().Handler(h.s.loadUser(h.Mux))).ServeHTTP(w, r)
 }
 
 func (s *server) routes(mux *http.ServeMux) {
@@ -92,6 +90,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tables", s.listTables)
 	mux.HandleFunc("GET /api/shop/hours", s.shopHours)
 	mux.HandleFunc("GET /api/availability", s.availability)
+	mux.HandleFunc("GET /api/games", s.listGames)
+	mux.HandleFunc("GET /api/games/{id}", s.getGame)
 	mux.HandleFunc("GET /api/tables/{id}/bookings", s.listTableBookings)
 
 	// Customers
@@ -113,6 +113,17 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	// Admin
 	mux.Handle("GET /api/admin/users", admin(s.listUsers))
+	// Staff look up customers at the counter and confirm student cards.
+	mux.Handle("GET /api/staff/customers", staff(s.listUsers))
+	// Staff look after the games on the shelf, and keep a table for a
+	// party that wants to play longer.
+	mux.Handle("GET /api/staff/games", staff(s.listAllGames))
+	mux.Handle("POST /api/staff/games", staff(s.saveGame))
+	mux.Handle("PUT /api/staff/games/{id}", staff(s.saveGame))
+	mux.Handle("POST /api/staff/bookings/{id}/extend", staff(s.extendBooking))
+	mux.Handle("POST /api/staff/tables/{id}/walk-in", staff(s.walkIn))
+	mux.Handle("POST /api/staff/customers/{id}/student", staff(s.markStudent))
+	mux.Handle("DELETE /api/staff/customers/{id}/student", staff(s.clearStudent))
 	mux.Handle("PUT /api/admin/users/{id}/role", admin(s.setRole))
 	mux.Handle("GET /api/admin/tables", admin(s.allTables))
 	mux.Handle("POST /api/admin/tables", admin(s.saveTable))

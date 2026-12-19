@@ -1,0 +1,57 @@
+{{define "content"}}
+<h1>จัดการบอร์ดเกม</h1>
+<p class="lead">เพิ่มเกมใหม่ แก้ข้อมูลเกม หรือเอาเกมออกจากชั้นชั่วคราว (เช่น ชิ้นส่วนหาย) เกมที่ปิดไว้จะไม่แสดงให้ลูกค้าเห็นและจองไม่ได้ แต่การจองเดิมยังอยู่</p>
+
+<div class="table-wrap">
+<table class="stack">
+  <thead><tr><th>เกม</th><th>ผู้เล่น / เวลาเล่น</th><th>กล่อง</th><th>บนชั้น</th><th></th></tr></thead>
+  <tbody>
+  {{range .Games}}
+  <tr>
+    <td data-label="เกม"><strong>{{.Title}}</strong><br><small>{{.Category}} ความยาก {{level .Difficulty}}</small></td>
+    <td data-label="ผู้เล่น / เวลาเล่น">{{players .}}<br><small>{{playtime .}}</small></td>
+    <td data-label="กล่อง">{{.Copies}}</td>
+    <td data-label="บนชั้น">
+      <form class="row" method="post" action="/admin/games/{{.ID}}">
+        <input type="hidden" name="only" value="active">
+        {{if .Active}}<span class="status status-good">เปิดให้เล่น</span><button class="btn-small" type="submit" data-confirm="เอา {{.Title}} ออกจากชั้นใช่ไหม ลูกค้าจะเลือกเกมนี้ไม่ได้จนกว่าจะเปิดอีกครั้ง">เอาออกจากชั้น</button>
+        {{else}}<input type="hidden" name="active" value="on"><span class="status status-bad">ปิดอยู่</span><button class="btn-small btn-primary" type="submit">เปิดให้เล่น</button>{{end}}
+      </form>
+    </td>
+    <td><a class="btn btn-small" href="/admin/games?edit={{.ID}}#game-form">แก้ไข</a></td>
+  </tr>
+  {{else}}
+  <tr><td colspan="5">ยังไม่มีเกม เพิ่มเกมแรกได้ด้านล่าง</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+
+{{$f := .Form}}
+<h2 id="game-form">{{if .EditID}}แก้ไขเกม {{$f.Title}}{{else}}เพิ่มเกมใหม่{{end}}</h2>
+<form class="card" method="post" action="/admin/games{{if .EditID}}/{{.EditID}}{{end}}">
+  <div class="fields">
+    <div class="field"><label for="g-title">ชื่อเกม</label><input id="g-title" name="title" value="{{$f.Title}}" required maxlength="100" placeholder="เช่น Catan"></div>
+    <div class="field"><label for="g-cat">แนวเกม</label><input id="g-cat" name="category" value="{{$f.Category}}" maxlength="50" placeholder="เช่น วางแผน ครอบครัว"><span class="hint">คั่นแต่ละแนวด้วยช่องว่าง ใช้เป็นตัวกรองในหน้าบอร์ดเกม</span></div>
+    <div class="field"><label for="g-level">ความยาก</label><select id="g-level" name="difficulty">{{range seq 3}}<option value="{{.}}" {{if eq . $f.Difficulty}}selected{{end}}>{{level .}}</option>{{end}}</select></div>
+    <div class="field"><label for="g-copies">จำนวนกล่องในร้าน</label><input id="g-copies" type="number" name="copies" min="0" max="50" value="{{or $f.Copies 1}}"></div>
+  </div>
+  <div class="fields">
+    <div class="field"><label for="g-minp">ผู้เล่นน้อยสุด</label><input id="g-minp" type="number" name="minPlayers" min="1" max="30" value="{{or $f.MinPlayers 2}}"></div>
+    <div class="field"><label for="g-maxp">ผู้เล่นมากสุด</label><input id="g-maxp" type="number" name="maxPlayers" min="1" max="30" value="{{or $f.MaxPlayers 4}}"></div>
+    <div class="field"><label for="g-minm">เล่นเร็วสุด (นาที)</label><input id="g-minm" type="number" name="minMinutes" min="5" max="600" value="{{or $f.MinMinutes 30}}"></div>
+    <div class="field"><label for="g-maxm">เล่นนานสุด (นาที)</label><input id="g-maxm" type="number" name="maxMinutes" min="5" max="600" value="{{or $f.MaxMinutes 60}}"></div>
+  </div>
+  <span class="hint">ระบบใช้เวลาเล่นเร็วสุดของทุกเกมที่ลูกค้าเลือกบวกกัน ถ้ามากกว่าเวลาที่จองโต๊ะ จะจองไม่ได้</span>
+  <div class="field mt"><label for="g-desc">แนะนำเกม</label><textarea id="g-desc" name="description" rows="3" maxlength="1000" placeholder="เล่นยังไง เหมาะกับใคร สองสามประโยค">{{$f.Description}}</textarea></div>
+  <div class="fields">
+    <div class="field"><label for="g-img">ไฟล์รูปปก</label><input id="g-img" name="image" value="{{$f.Image}}" maxlength="100" placeholder="เช่น catan.jpg"><span class="hint">ชื่อไฟล์ในโฟลเดอร์ web/static/games ว่างไว้ได้ ระบบจะใช้ปกลายลูกเต๋าแทน</span></div>
+    <div class="field"><label for="g-credit">เครดิตรูป</label><input id="g-credit" name="imageCredit" value="{{$f.ImageCredit}}" maxlength="200" placeholder="เช่น ภาพปกจาก Wikipedia ลิขสิทธิ์เป็นของ ..."></div>
+  </div>
+  <label class="check mt"><input type="checkbox" name="active" {{if or $f.Active (not .EditID)}}checked{{end}}> เปิดให้ลูกค้าเห็นและจองได้</label>
+  <div class="row mt">
+    <button class="btn-primary" type="submit">{{if .EditID}}บันทึกการแก้ไข{{else}}เพิ่มเกม{{end}}</button>
+    {{if .EditID}}<a class="btn btn-small" href="/admin/games">ยกเลิกการแก้ไข</a>{{end}}
+  </div>
+</form>
+{{end}}

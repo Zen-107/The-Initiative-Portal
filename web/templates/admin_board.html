@@ -1,0 +1,112 @@
+{{define "content"}}
+<div class="bo-head">
+  <div>
+    <h1>ภาพรวมวันนี้</h1>
+    <p class="lead">ดูว่าตอนนี้ใครนั่งโต๊ะไหน เล่นเกมอะไร และใครกำลังจะมา กดปุ่มในการ์ดโต๊ะเมื่อลูกค้ามาถึง ขอเล่นต่อ หรือกลับแล้ว ถ้ามีลูกค้าเดินเข้ามาโดยไม่ได้จอง ให้กดรับลูกค้า walk-in ที่โต๊ะที่ว่าง</p>
+  </div>
+  <p class="bo-date">{{date .Day}}</p>
+</div>
+{{template "board" .}}
+{{end}}
+
+{{define "board"}}
+<div id="board" hx-get="/admin" hx-trigger="every 60s" hx-swap="outerHTML">
+<p class="muted bo-updated">ข้อมูล ณ เวลา {{clock .Now}} น. หน้านี้อัปเดตเองทุก 1 นาที</p>
+
+<div class="bo-stats">
+  <div class="bo-stat"><span class="bo-num">{{.Seated}} จาก {{.TableCount}}</span><span class="bo-label">โต๊ะที่มีลูกค้านั่งอยู่</span><span class="bo-how">นับการจองที่กดลูกค้ามาถึงแล้ว แต่ยังไม่ได้กดลูกค้ากลับ</span></div>
+  <div class="bo-stat"><span class="bo-num">{{.FreeNow}} โต๊ะ</span><span class="bo-label">รับ walk-in ได้ตอนนี้</span><span class="bo-how">โต๊ะที่ไม่มีคนนั่ง และว่างอย่างน้อย 30 นาทีก่อนคิวถัดไปหรือก่อนร้านปิด</span></div>
+  <div class="bo-stat"><span class="bo-num">{{.Soon}} โต๊ะ</span><span class="bo-label">จะมาภายใน 2 ชั่วโมง</span><span class="bo-how">การจองที่ยังไม่มาถึงและเริ่มภายใน 2 ชั่วโมงจากตอนนี้</span></div>
+  <div class="bo-stat {{if .Overdue}}bo-alert{{end}}"><span class="bo-num">{{.Overdue}} โต๊ะ</span><span class="bo-label">เลยเวลาแล้ว</span><span class="bo-how">ลูกค้ายังนั่งอยู่ทั้งที่หมดเวลาจองแล้ว ถามว่าจะเพิ่มเวลาหรือจะกลับ</span></div>
+</div>
+{{if .RefundCount}}<p class="notice notice-warn">มีเงินที่ต้องคืนลูกค้า {{.RefundCount}} รายการ <a href="/admin/refunds">ไปที่หน้าเงินที่ต้องคืน</a></p>{{end}}
+{{if not .Open}}<p class="muted">ตอนนี้อยู่นอกเวลาเปิดร้าน จึงรับลูกค้า walk-in ไม่ได้</p>{{end}}
+
+<h2 class="bo-h2">โต๊ะในร้าน</h2>
+<div class="bo-tables">
+  {{range .Board}}
+  <article class="bo-table state-{{.State}}">
+    <header class="row spread">
+      <h3>โต๊ะ {{.Code}}</h3>
+      <span class="bo-state">{{if eq .State "seated"}}มีลูกค้านั่งอยู่{{else if eq .State "overdue"}}เลยเวลาแล้ว{{else if eq .State "waiting"}}รอลูกค้ามา{{else if eq .State "held"}}รอจ่ายมัดจำ{{else}}ว่าง ไม่มีคิววันนี้{{end}}</span>
+    </header>
+    <p class="bo-meta">{{with .Zone}}{{.}}, {{end}}นั่งได้ {{.MinSeats}} ถึง {{.MaxSeats}} คน</p>
+    {{with .Now}}
+    <div class="bo-now">
+      <p class="bo-name"><a href="/bookings/{{.ID}}">{{.Name}}</a> <small>การจองเลขที่ {{.ID}}</small></p>
+      <p><svg class="icon"><use href="#i-clock"/></svg>{{clock .Start}} ถึง {{clock .End}} น.
+        <svg class="icon"><use href="#i-users"/></svg>{{.PartySize}} คน{{if .StudentCount}} นักศึกษา {{.StudentCount}} คน ขอดูบัตร{{end}}</p>
+      <p class="bo-games"><svg class="icon"><use href="#i-d20"/></svg>{{range $i, $g := index $.Games .ID}}{{if $i}}, {{end}}{{$g.Title}}{{else}}ไม่ได้จองเกมไว้{{end}}</p>
+      {{$owed := sub .TotalAmount .PaidAmount}}
+      <p class="bo-money">ค้างจ่าย {{baht $owed}} <small>(ราคารวม {{baht .TotalAmount}} ลบที่จ่ายแล้ว {{baht .PaidAmount}})</small></p>
+      <div class="actions">
+        {{if eq .Status "confirmed"}}
+        <form method="post" action="/admin/bookings/{{.ID}}/status"><input type="hidden" name="from" value="board"><input type="hidden" name="status" value="checked_in"><button class="btn-small btn-primary">ลูกค้ามาถึงแล้ว</button></form>
+        {{end}}
+        {{if or (eq .Status "confirmed") (eq .Status "checked_in")}}
+        <form method="post" action="/admin/bookings/{{.ID}}/extend">
+          <input type="hidden" name="from" value="board">
+          <select name="minutes" aria-label="เพิ่มเวลานานเท่าไร" class="select-small">{{range $.Extend}}<option value="{{.}}">{{dur .}}</option>{{end}}</select>
+          <button class="btn-small" data-confirm="เพิ่มเวลาให้โต๊ะ {{.TableCode}} ของ {{.Name}} ใช่ไหม ราคาส่วนที่เพิ่มคิดตามราคาโต๊ะต่อคนต่อชั่วโมง">เพิ่มเวลา</button>
+        </form>
+        {{end}}
+        {{if eq .Status "checked_in"}}
+        <form method="post" action="/admin/bookings/{{.ID}}/settle">
+          <input type="hidden" name="from" value="board"><input type="hidden" name="key" value="{{newKey}}">
+          <button class="btn-small btn-primary" data-confirm="{{if gt $owed 0}}รับเงินสด {{baht $owed}} จาก {{.Name}} แล้ว และลูกค้ากลับแล้วใช่ไหม ระบบจะบันทึกเงินเข้าและปล่อยโต๊ะให้ว่าง{{else}}{{.Name}} จ่ายครบแล้ว บันทึกว่าลูกค้ากลับแล้วใช่ไหม{{end}}">{{if gt $owed 0}}รับเงิน {{baht $owed}} และลูกค้ากลับแล้ว{{else}}ลูกค้ากลับแล้ว{{end}}</button>
+        </form>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+    {{if .WalkIn}}
+    <details class="bo-walkin">
+      <summary class="btn btn-small btn-primary">รับลูกค้า walk-in</summary>
+      <form method="post" action="/admin/tables/{{.ID}}/walk-in">
+        <p class="hint">โต๊ะนี้ว่างให้นั่งได้ถึง {{clock .FreeUntil}} น. {{if .Now}}เพราะมีคิวจองต่อ{{else}}ซึ่งเป็นเวลาร้านปิด{{end}} ระบบเริ่มนับเวลาตั้งแต่ตอนกดปุ่ม</p>
+        <div class="field"><label for="wn{{.ID}}">ชื่อลูกค้า</label><input id="wn{{.ID}}" name="name" required maxlength="100" placeholder="เช่น คุณมิ้น"></div>
+        <div class="bo-walkin-row">
+          <div class="field"><label for="wp{{.ID}}">มากี่คน</label><input id="wp{{.ID}}" name="party" type="number" min="{{.MinSeats}}" max="{{.MaxSeats}}" value="{{.MinSeats}}" required></div>
+          <div class="field"><label for="ws{{.ID}}">นักศึกษากี่คน</label><input id="ws{{.ID}}" name="students" type="number" min="0" max="{{.MaxSeats}}" value="0"></div>
+          <div class="field"><label for="wm{{.ID}}">เล่นนานเท่าไร</label><select id="wm{{.ID}}" name="minutes">{{range .WalkIn}}<option value="{{.}}" {{if eq . 120}}selected{{end}}>{{dur .}}</option>{{end}}</select></div>
+        </div>
+        <div class="field"><label for="wg{{.ID}}">เกมที่จะเล่น (ไม่เลือกก็ได้)</label>
+          <select id="wg{{.ID}}" name="game"><option value="0">ยังไม่เลือกเกม</option>{{range $.Shelf}}<option value="{{.ID}}">{{.Title}}</option>{{end}}</select></div>
+        <p class="hint">ถ้าเป็นนักศึกษา ขอดูบัตรก่อนใส่จำนวน ราคาคิดตามราคาโต๊ะต่อคนต่อชั่วโมง จ่ายที่เคาน์เตอร์ตอนกลับ</p>
+        <button class="btn-primary" type="submit">รับลูกค้าและเริ่มนับเวลา</button>
+      </form>
+    </details>
+    {{end}}
+    {{if .Queue}}
+    <div class="bo-queue">
+      <p class="bo-group">คิวต่อไปของโต๊ะนี้</p>
+      <ul>{{range .Queue}}<li><strong>{{clock .Start}}</strong> {{.Name}}, {{.PartySize}} คน{{with index $.Games .ID}} เล่น {{range $i, $g := .}}{{if $i}}, {{end}}{{$g.Title}}{{end}}{{end}}</li>{{end}}</ul>
+    </div>
+    {{end}}
+  </article>
+  {{else}}
+  <div class="card">ร้านยังไม่มีโต๊ะ แอดมินเพิ่มโต๊ะได้ในเมนูโต๊ะ ราคา เวลาเปิด</div>
+  {{end}}
+</div>
+
+<h2 class="bo-h2">เกมที่ต้องเตรียมใน 3 ชั่วโมงข้างหน้า</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>เวลามา</th><th>โต๊ะ</th><th>ลูกค้า</th><th>เกมที่ต้องหยิบไปวาง</th></tr></thead>
+  <tbody>
+  {{range $b := .Upcoming}}{{$gs := index $.Games $b.ID}}
+  <tr>
+    <td>{{clock $b.Start}} น.</td>
+    <td>{{$b.TableCode}}</td>
+    <td>{{$b.Name}}{{if eq $b.Status "pending_payment"}} <small>(ยังไม่จ่ายมัดจำ)</small>{{end}}</td>
+    <td>{{range $i, $g := $gs}}{{if $i}}, {{end}}{{$g.Title}}{{else}}<span class="muted">ไม่ได้จองเกม</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="4">ไม่มีลูกค้าที่จะมาใน 3 ชั่วโมงข้างหน้า</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+</div>
+</div>
+{{end}}

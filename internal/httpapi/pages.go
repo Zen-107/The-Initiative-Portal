@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,19 +34,24 @@ type V map[string]any
 // notices are the fixed messages a redirect can ask the next page to show
 // (?msg=key). Only these keys work, so a link cannot put any text on the page.
 var notices = map[string]string{
-	"booked":      "จองแล้ว ระบบกันโต๊ะไว้ให้ 15 นาที จ่ายมัดจำภายในเวลานั้นเพื่อยืนยันการจอง",
-	"paid":        "ได้รับเงินมัดจำแล้ว การจองยืนยันเรียบร้อย",
-	"cancelled":   "ยกเลิกการจองแล้ว",
-	"verified":    "ยืนยันอีเมลแล้ว ตอนนี้จองโต๊ะได้เลย",
-	"sent":        "ส่งรหัสไปที่อีเมลแล้ว รหัสใช้ได้ 10 นาที",
-	"reset":       "ตั้งรหัสผ่านใหม่แล้ว และออกจากระบบในเครื่องอื่นทั้งหมดให้แล้ว",
-	"student":     "ยืนยันสถานะนักศึกษาแล้ว ใช้ราคานักศึกษาได้ 1 ปี",
-	"saved":       "บันทึกแล้ว",
-	"loggedout":   "ออกจากระบบแล้ว",
-	"welcome":     "สมัครสมาชิกแล้ว เราส่งรหัส 6 หลักไปที่อีเมลของคุณ กรอกรหัสด้านล่างเพื่อยืนยันอีเมล",
-	"done":        "ทำรายการแล้ว",
-	"needlogin":   "เข้าสู่ระบบก่อนเพื่อทำรายการนี้",
-	"refundgiven": "บันทึกว่าคืนเงินแล้ว",
+	"booked":         "จองแล้ว ระบบกันโต๊ะไว้ให้ 15 นาที จ่ายมัดจำภายในเวลานั้นเพื่อยืนยันการจอง",
+	"paid":           "ได้รับเงินมัดจำแล้ว การจองยืนยันเรียบร้อย",
+	"cancelled":      "ยกเลิกการจองแล้ว",
+	"verified":       "ยืนยันอีเมลแล้ว ตอนนี้จองโต๊ะได้เลย",
+	"sent":           "ส่งรหัสไปที่อีเมลแล้ว รหัสใช้ได้ 10 นาที",
+	"reset":          "ตั้งรหัสผ่านใหม่แล้ว และออกจากระบบในเครื่องอื่นทั้งหมดให้แล้ว",
+	"student":        "ยืนยันสถานะนักศึกษาแล้ว ใช้ราคานักศึกษาได้ 1 ปี",
+	"studentok":      "ยืนยันนักศึกษาหน้าร้านแล้ว ลูกค้าใช้ราคานักศึกษาได้ 1 ปี",
+	"studentcleared": "ยกเลิกสถานะนักศึกษาของลูกค้าแล้ว",
+	"extended":       "เพิ่มเวลาให้โต๊ะนี้แล้ว ราคาส่วนที่เพิ่มรวมอยู่ในยอดค้างจ่าย",
+	"saved":          "บันทึกแล้ว",
+	"loggedout":      "ออกจากระบบแล้ว",
+	"welcome":        "สร้างบัญชีแล้ว เราส่งรหัส 6 หลักไปที่อีเมลของคุณ กรอกรหัสด้านล่างเพื่อยืนยันอีเมล",
+	"done":           "ทำรายการแล้ว",
+	"needlogin":      "เข้าสู่ระบบก่อนเพื่อทำรายการนี้",
+	"refundgiven":    "บันทึกว่าคืนเงินแล้ว",
+	"walkin":         "รับลูกค้า walk-in แล้ว โต๊ะนี้เริ่มนับเวลาตั้งแต่ตอนนี้",
+	"settled":        "รับเงินแล้ว และบันทึกว่าลูกค้ากลับแล้ว โต๊ะนี้ว่างแล้ว",
 }
 
 var roleThai = map[auth.Role]string{auth.RoleCustomer: "ลูกค้า", auth.RoleStaff: "พนักงาน", auth.RoleAdmin: "แอดมิน"}
@@ -57,8 +63,10 @@ var payStatusThai = map[string]string{"pending": "รอดำเนินกา
 var actionThai = map[string]string{
 	"booking.confirmed": "ยืนยันการจอง", "booking.checked_in": "เช็กอิน", "booking.completed": "จบการใช้โต๊ะ",
 	"booking.no_show": "ไม่มาตามนัด", "booking.cancelled": "ยกเลิกการจอง", "booking.expire": "หมดเวลาจ่ายมัดจำ",
-	"payment.cash": "รับเงินสด", "payment.refund": "คืนเงิน",
+	"payment.cash": "รับเงินสด", "payment.refund": "คืนเงิน", "booking.walk_in": "รับลูกค้า walk-in",
 	"user.set_role": "เปลี่ยนสิทธิ์", "user.reset_password": "ตั้งรหัสผ่านใหม่", "user.verify_student": "ยืนยันนักศึกษา",
+	"user.verify_student_counter": "ยืนยันนักศึกษาหน้าร้าน",
+	"game.create":                 "เพิ่มเกม", "game.update": "แก้ไขเกม", "booking.extend": "เพิ่มเวลาโต๊ะ", "user.clear_student": "ยกเลิกสถานะนักศึกษา",
 	"table.create": "เพิ่มโต๊ะ", "table.update": "แก้ไขโต๊ะ",
 	"shop.set_hours": "ตั้งเวลาเปิดปิด", "shop.add_closure": "เพิ่มวันปิดพิเศษ", "shop.remove_closure": "ลบวันปิดพิเศษ",
 }
@@ -136,6 +144,15 @@ func (p *pages) render(w http.ResponseWriter, r *http.Request, status int, page,
 		v["Notice"] = notices[r.URL.Query().Get("msg")]
 	}
 	v["Path"] = r.URL.Path
+	// Staff and admins work in the back office. On the shop's public pages
+	// they see the shop as customers do, under a bar that leads back.
+	if u, ok := userFrom(r.Context()); ok && u.Role.IsStaff() {
+		if storefront(r.URL.Path) {
+			v["Preview"] = true
+		} else {
+			v["Backoffice"] = true
+		}
+	}
 	name := "layout"
 	if block != "" {
 		name = block
@@ -164,6 +181,14 @@ func (p *pages) formError(w http.ResponseWriter, r *http.Request, page string, e
 		v = V{}
 	}
 	v["Error"] = thaiMessage(msg)
+	var rule *booking.RuleError
+	if errors.As(err, &rule) && rule.Th != "" {
+		v["Error"] = rule.Th
+	}
+	var limit *LimitError
+	if errors.As(err, &limit) {
+		v["Error"] = fmt.Sprintf("ลองหลายครั้งเกินไปจากเครื่องนี้ รออีกประมาณ %d นาทีแล้วลองใหม่", limit.Minutes())
+	}
 	p.render(w, r, http.StatusUnprocessableEntity, page, "", v)
 }
 
@@ -176,6 +201,21 @@ func redirect(w http.ResponseWriter, r *http.Request, to, msg string) {
 		to += sep + "msg=" + msg
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// storefront reports whether path is one of the shop's public pages, the
+// ones an admin may want to preview as a customer sees them.
+func storefront(path string) bool {
+	return path == "/" || path == "/book" || path == "/games" || strings.HasPrefix(path, "/games/")
+}
+
+// staffHome sends staff and admins to the back office after they log in,
+// unless they were on their way to a back-office page or a booking.
+func staffHome(u auth.User, next string) string {
+	if u.Role.IsStaff() && !strings.HasPrefix(next, "/admin") && !strings.HasPrefix(next, "/bookings/") {
+		return "/admin"
+	}
+	return next
 }
 
 // safeNext only allows a path on this site, so ?next= cannot send people
@@ -247,15 +287,25 @@ func (p *pages) routes(mux *http.ServeMux) {
 	mux.Handle("POST /account/student", login(p.studentStart))
 	mux.Handle("POST /account/student/verify", login(p.studentVerify))
 
-	mux.Handle("GET /admin", staff(p.adminDay))
-	mux.Handle("POST /admin/walkin", staff(p.adminWalkIn))
+	mux.Handle("GET /admin", staff(p.adminBoard))
+	mux.Handle("GET /admin/day", staff(p.adminDay))
 	mux.Handle("POST /admin/bookings/{id}/status", staff(p.adminStatus))
 	mux.Handle("POST /admin/bookings/{id}/cash", staff(p.adminCash))
+	mux.Handle("POST /admin/bookings/{id}/settle", staff(p.adminSettle))
 	mux.Handle("POST /admin/bookings/{id}/cancel", staff(p.adminCancel))
+	mux.Handle("POST /admin/tables/{id}/walk-in", staff(p.adminWalkIn))
 	mux.Handle("GET /admin/refunds", staff(p.adminRefunds))
 	mux.Handle("POST /admin/refunds/{id}/finish", staff(p.adminFinishRefund))
 	mux.Handle("GET /admin/audit", staff(p.adminAudit))
 
+	mux.HandleFunc("GET /games", p.gamesPage)
+	mux.HandleFunc("GET /games/{id}", p.gamePage)
+	mux.Handle("GET /admin/games", staff(p.adminGames))
+	mux.Handle("POST /admin/games", staff(p.adminSaveGame))
+	mux.Handle("POST /admin/games/{id}", staff(p.adminSaveGame))
+	mux.Handle("POST /admin/bookings/{id}/extend", staff(p.adminExtend))
+	mux.Handle("GET /admin/customers", staff(p.adminCustomers))
+	mux.Handle("POST /admin/customers/{id}/student", staff(p.adminStudent))
 	mux.Handle("GET /admin/users", admin(p.adminUsers))
 	mux.Handle("POST /admin/users/{id}/role", admin(p.adminSetRole))
 	mux.Handle("GET /admin/shop", admin(p.adminShop))
@@ -282,9 +332,15 @@ func (p *pages) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	closures, _ := p.s.Bookings.Closures(ctx)
+	games, _ := p.s.Bookings.Games(ctx, false)
+	shelf := games
+	if len(shelf) > 8 {
+		shelf = shelf[:8]
+	}
 	p.render(w, r, http.StatusOK, "home", "", V{
 		"Title": "จองโต๊ะร้านบอร์ดเกม", "Tables": tables, "Hours": hours, "Closures": closures,
-		"Deposit": booking.DepositPercent,
+		"Deposit": booking.DepositPercent, "MaxUpcoming": booking.MaxUpcoming, "Shelf": shelf, "GameCount": len(games),
+		"Membership": membership, "Today": int(time.Now().In(bangkok).Weekday()),
 	})
 }
 
@@ -295,12 +351,19 @@ type search struct {
 	Hours    string // e.g. 2.5
 	Party    int
 	Students int
+	Games    []int // games picked to play, at most booking.MaxGamesPerBooking
 }
 
-func readSearch(get func(string) string) search {
+func readSearch(vals url.Values) search {
+	get := vals.Get
 	party, _ := strconv.Atoi(get("party"))
 	students, _ := strconv.Atoi(get("students"))
 	sr := search{Date: get("date"), Start: get("start"), Hours: get("hours"), Party: party, Students: students}
+	for _, g := range vals["game"] {
+		if id, err := strconv.Atoi(g); err == nil && id > 0 && !slices.Contains(sr.Games, id) {
+			sr.Games = append(sr.Games, id)
+		}
+	}
 	if sr.Party == 0 {
 		sr.Party = 2
 	}
@@ -354,7 +417,9 @@ func (p *pages) bookView(r *http.Request, sr search) V {
 		"MinDate":     today.Format("2006-01-02"),
 		"MaxDate":     today.Add(booking.BookAhead).Format("2006-01-02"),
 		"Deposit":     booking.DepositPercent,
+		"MaxUpcoming": booking.MaxUpcoming,
 	}
+	p.addGamePicker(r, sr, v)
 	if sr.Date == "" {
 		return v
 	}
@@ -387,7 +452,7 @@ func (p *pages) bookView(r *http.Request, sr search) V {
 }
 
 func (p *pages) bookPage(w http.ResponseWriter, r *http.Request) {
-	sr := readSearch(r.URL.Query().Get)
+	sr := readSearch(r.URL.Query())
 	block := ""
 	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "results" {
 		block = "results"
@@ -397,18 +462,25 @@ func (p *pages) bookPage(w http.ResponseWriter, r *http.Request) {
 
 func (p *pages) bookSubmit(w http.ResponseWriter, r *http.Request, u auth.User) {
 	r.ParseForm()
-	sr := readSearch(r.PostForm.Get)
+	sr := readSearch(r.PostForm)
 	table, _ := strconv.Atoi(r.PostForm.Get("table"))
 	start, end, ok := sr.times()
 	if !ok || table == 0 {
 		p.formError(w, r, "book", booking.ErrInvalidTime, p.bookView(r, sr))
 		return
 	}
+	if u.Role.IsStaff() {
+		p.formError(w, r, "book", &booking.RuleError{
+			Msg: "staff accounts cannot book a table for themselves",
+			Th:  "บัญชีพนักงานและแอดมินใช้ดูหน้าร้านเท่านั้น จองโต๊ะไม่ได้ ถ้าจะเล่นเองให้ใช้บัญชีลูกค้า",
+		}, p.bookView(r, sr))
+		return
+	}
 	if !u.EmailVerified {
 		redirect(w, r, "/verify", "")
 		return
 	}
-	b, err := p.s.book(r, u, table, bookingInput{PartySize: sr.Party, StudentCount: sr.Students, Start: start, End: end})
+	b, err := p.s.book(r, u, table, bookingInput{PartySize: sr.Party, StudentCount: sr.Students, Start: start, End: end, GameIDs: sr.Games})
 	if err != nil {
 		p.formError(w, r, "book", err, p.bookView(r, sr))
 		return
@@ -417,12 +489,16 @@ func (p *pages) bookSubmit(w http.ResponseWriter, r *http.Request, u auth.User) 
 }
 
 func (p *pages) myBookings(w http.ResponseWriter, r *http.Request, u auth.User) {
+	if u.Role.IsStaff() {
+		redirect(w, r, "/admin", "") // staff have no bookings of their own
+		return
+	}
 	list, err := p.s.Bookings.ListByUser(r.Context(), u.ID)
 	if err != nil {
 		p.formError(w, r, "bookings", err, nil)
 		return
 	}
-	p.render(w, r, http.StatusOK, "bookings", "", V{"Title": "การจองของฉัน", "Bookings": list})
+	p.render(w, r, http.StatusOK, "bookings", "", V{"Title": "การจองของฉัน", "Bookings": list, "Games": p.gamesOf(r, list)})
 }
 
 func (p *pages) loadBooking(w http.ResponseWriter, r *http.Request, u auth.User) (booking.Booking, bool) {
@@ -453,7 +529,9 @@ func (p *pages) bookingView(r *http.Request, b booking.Booking) V {
 	}
 	_, demo := p.s.Payments.Provider().(payment.Demo)
 	refundable := time.Until(b.Start) >= payment.RefundNoticeBefore
+	games, _ := p.s.Bookings.GamesFor(r.Context(), []int64{b.ID})
 	return V{
+		"Games": games[b.ID],
 		"Title": fmt.Sprintf("การจองเลขที่ %d", b.ID), "B": b, "Payments": payments, "Pending": pending,
 		"Demo": demo, "Refundable": refundable, "Owed": b.TotalAmount - b.PaidAmount,
 		"CanCancel":  b.Status == booking.StatusPendingPayment || b.Status == booking.StatusConfirmed,
@@ -527,6 +605,12 @@ func (p *pages) loginPage(w http.ResponseWriter, r *http.Request) {
 func (p *pages) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	email, next := r.PostFormValue("email"), r.PostFormValue("next")
 	v := V{"Title": "เข้าสู่ระบบ", "Next": next, "Email": email}
+	if isBot(r) {
+		// Answer like a wrong password, and count it as one.
+		p.s.guard.loginFailed(normEmail(email), p.s.clientIP(r))
+		p.formError(w, r, "login", auth.ErrBadCredentials, v)
+		return
+	}
 	u, wait, err := p.s.logIn(w, r, email, r.PostFormValue("password"))
 	switch {
 	case wait > 0:
@@ -537,12 +621,12 @@ func (p *pages) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	case !u.EmailVerified:
 		redirect(w, r, "/verify", "")
 	default:
-		redirect(w, r, safeNext(next), "")
+		redirect(w, r, staffHome(u, safeNext(next)), "")
 	}
 }
 
 func (p *pages) registerPage(w http.ResponseWriter, r *http.Request) {
-	p.render(w, r, http.StatusOK, "register", "", V{"Title": "สมัครสมาชิก"})
+	p.render(w, r, http.StatusOK, "register", "", V{"Title": "สร้างบัญชี"})
 }
 
 func (p *pages) registerSubmit(w http.ResponseWriter, r *http.Request) {
@@ -550,8 +634,14 @@ func (p *pages) registerSubmit(w http.ResponseWriter, r *http.Request) {
 		Email: r.PostFormValue("email"), Password: r.PostFormValue("password"),
 		DisplayName: r.PostFormValue("name"), Phone: r.PostFormValue("phone"),
 	}
-	if _, err := p.s.signUp(w, r, in); err != nil {
-		p.formError(w, r, "register", err, V{"Title": "สมัครสมาชิก", "Form": in})
+	var err error
+	if isBot(r) {
+		err = errBot
+	} else {
+		_, err = p.s.signUp(w, r, in)
+	}
+	if err != nil {
+		p.formError(w, r, "register", err, V{"Title": "สร้างบัญชี", "Form": in})
 		return
 	}
 	redirect(w, r, "/verify", "welcome")
@@ -570,12 +660,19 @@ func (p *pages) verifyPage(w http.ResponseWriter, r *http.Request, u auth.User) 
 		redirect(w, r, "/book", "")
 		return
 	}
-	p.render(w, r, http.StatusOK, "verify", "", V{"Title": "ยืนยันอีเมล"})
+	p.render(w, r, http.StatusOK, "verify", "", p.verifyView(r, u))
+}
+
+// verifyView includes how many seconds are left before "send a new code"
+// works again, so the button can count down instead of failing when pressed.
+func (p *pages) verifyView(r *http.Request, u auth.User) V {
+	wait, _ := p.s.Users.CodeWait(r.Context(), u.ID, auth.PurposeVerifyEmail)
+	return V{"Title": "ยืนยันอีเมล", "Wait": int(wait.Seconds() + 0.999)}
 }
 
 func (p *pages) verifySubmit(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if _, err := p.s.Users.VerifyEmail(r.Context(), u.ID, strings.TrimSpace(r.PostFormValue("code"))); err != nil {
-		p.formError(w, r, "verify", err, V{"Title": "ยืนยันอีเมล"})
+		p.formError(w, r, "verify", err, p.verifyView(r, u))
 		return
 	}
 	redirect(w, r, "/book", "verified")
@@ -583,7 +680,7 @@ func (p *pages) verifySubmit(w http.ResponseWriter, r *http.Request, u auth.User
 
 func (p *pages) verifyResend(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if err := p.s.sendVerifyCode(r.Context(), u); err != nil {
-		p.formError(w, r, "verify", err, V{"Title": "ยืนยันอีเมล"})
+		p.formError(w, r, "verify", err, p.verifyView(r, u))
 		return
 	}
 	redirect(w, r, "/verify", "sent")
@@ -595,6 +692,14 @@ func (p *pages) forgotPage(w http.ResponseWriter, r *http.Request) {
 
 func (p *pages) forgotSubmit(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(r.PostFormValue("email"))
+	err := errBot
+	if !isBot(r) {
+		err = take(p.s.guard.forgot, p.s.clientIP(r))
+	}
+	if err != nil {
+		p.formError(w, r, "forgot", err, V{"Title": "ลืมรหัสผ่าน", "Email": email})
+		return
+	}
 	p.s.requestReset(r.Context(), email)
 	p.render(w, r, http.StatusOK, "forgot", "", V{
 		"Title": "ลืมรหัสผ่าน", "Email": email, "Sent": true,
@@ -648,15 +753,11 @@ func (p *pages) adminDayView(r *http.Request, dayStr string) V {
 	}
 	tables, _ := p.s.Bookings.Tables(r.Context(), false)
 	refunds, _ := p.s.Payments.Unfinished(r.Context())
-	var starts []string
-	for m := 0; m < 24*60; m += 30 {
-		starts = append(starts, fmt.Sprintf("%02d:%02d", m/60, m%60))
-	}
 	return V{
 		"Title": "ตารางการจองรายวัน", "Day": day, "DayStr": day.Format("2006-01-02"),
 		"Prev": day.AddDate(0, 0, -1).Format("2006-01-02"), "Next": day.AddDate(0, 0, 1).Format("2006-01-02"),
-		"Bookings": list, "Tables": tables, "RefundCount": len(refunds), "Starts": starts,
-		"HourOptions": []string{"1", "1.5", "2", "2.5", "3", "3.5", "4", "4.5", "5", "5.5", "6"},
+		"Bookings": list, "Tables": tables, "RefundCount": len(refunds),
+		"Games": p.gamesOf(r, list), "Now": time.Now(), "Extend": extendSteps,
 	}
 }
 
@@ -670,25 +771,11 @@ func (p *pages) backToDay(w http.ResponseWriter, r *http.Request, err error, msg
 		p.formError(w, r, "admin_day", err, p.adminDayView(r, day))
 		return
 	}
-	redirect(w, r, "/admin?date="+url.QueryEscape(day), msg)
-}
-
-func (p *pages) adminWalkIn(w http.ResponseWriter, r *http.Request, u auth.User) {
-	r.ParseForm()
-	sr := readSearch(r.PostForm.Get)
-	table, _ := strconv.Atoi(r.PostForm.Get("table"))
-	name := strings.TrimSpace(r.PostForm.Get("name"))
-	start, end, ok := sr.times()
-	var err error
-	switch {
-	case !ok:
-		err = booking.ErrInvalidTime
-	case name == "":
-		err = &booking.RuleError{Msg: "display name must be 1 to 100 characters"}
-	default:
-		_, err = p.s.book(r, u, table, bookingInput{Name: name, PartySize: sr.Party, StudentCount: sr.Students, Start: start, End: end})
+	if r.PostFormValue("from") == "board" {
+		redirect(w, r, "/admin", msg)
+		return
 	}
-	p.backToDay(w, r, err, "saved")
+	redirect(w, r, "/admin/day?date="+url.QueryEscape(day), msg)
 }
 
 func (p *pages) adminStatus(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -705,6 +792,24 @@ func (p *pages) adminCash(w http.ResponseWriter, r *http.Request, u auth.User) {
 	}
 	_, err = p.s.Payments.RecordCash(r.Context(), u.ID, int64(id), r.PostFormValue("kind"), int64(amount*100+0.5), r.PostFormValue("key"))
 	p.backToDay(w, r, err, "done")
+}
+
+// adminSettle is the "customer leaves" button: it takes what is still owed
+// in cash at the counter, then marks the booking finished, in one press.
+func (p *pages) adminSettle(w http.ResponseWriter, r *http.Request, u auth.User) {
+	id, _ := pathID(r)
+	b, err := p.s.Bookings.Get(r.Context(), int64(id))
+	if err == nil && b.TotalAmount > b.PaidAmount {
+		key := r.PostFormValue("key")
+		if len(key) != 36 {
+			key = payment.NewKey()
+		}
+		_, err = p.s.Payments.RecordCash(r.Context(), u.ID, b.ID, "balance", b.TotalAmount-b.PaidAmount, key)
+	}
+	if err == nil {
+		err = p.s.Payments.Move(r.Context(), u.ID, int64(id), booking.StatusCompleted)
+	}
+	p.backToDay(w, r, err, "settled")
 }
 
 func (p *pages) adminCancel(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -772,7 +877,7 @@ func (p *pages) adminShopView(r *http.Request) V {
 	closures, _ := p.s.Bookings.Closures(r.Context())
 	week := make([]V, 7)
 	for d := range 7 {
-		week[d] = V{"Day": d, "Open": false, "Opens": "12:00", "Closes": "24:00"}
+		week[d] = V{"Day": d, "Open": false, "Opens": "12:00", "Closes": "22:00"}
 	}
 	for _, h := range hours {
 		week[h.Weekday] = V{"Day": h.Weekday, "Open": true, "Opens": fmt.Sprintf("%02d:%02d", h.Opens/60, h.Opens%60), "Closes": fmt.Sprintf("%02d:%02d", h.Closes/60, h.Closes%60)}
@@ -901,4 +1006,35 @@ func (p *pages) adminReport(w http.ResponseWriter, r *http.Request, _ auth.User)
 	}
 	v["Days"], v["Sum"], v["From"], v["To"] = days, sum, from.Format("2006-01-02"), to.Format("2006-01-02")
 	p.render(w, r, http.StatusOK, "admin_report", "", v)
+}
+
+// ---- Customers and students at the counter (staff) ----
+
+func (p *pages) adminCustomers(w http.ResponseWriter, r *http.Request, u auth.User) {
+	q := r.URL.Query().Get("q")
+	v := V{"Title": "ลูกค้าและนักศึกษา", "Q": q}
+	list, err := p.s.Users.ListUsers(r.Context(), q)
+	v["Customers"] = list
+	if err != nil {
+		p.formError(w, r, "admin_customers", err, v)
+		return
+	}
+	p.render(w, r, http.StatusOK, "admin_customers", "", v)
+}
+
+// adminStudent confirms (do=confirm) or takes back (do=clear) a
+// customer's student price.
+func (p *pages) adminStudent(w http.ResponseWriter, r *http.Request, u auth.User) {
+	id, _ := pathID(r)
+	change, msg := p.s.Users.MarkStudentAtCounter, "studentok"
+	if r.PostFormValue("do") == "clear" {
+		change, msg = p.s.Users.ClearStudent, "studentcleared"
+	}
+	q := r.PostFormValue("q")
+	if _, err := change(r.Context(), u.ID, int64(id)); err != nil {
+		list, _ := p.s.Users.ListUsers(r.Context(), q)
+		p.formError(w, r, "admin_customers", err, V{"Title": "ลูกค้าและนักศึกษา", "Q": q, "Customers": list})
+		return
+	}
+	redirect(w, r, "/admin/customers?q="+url.QueryEscape(q), msg)
 }

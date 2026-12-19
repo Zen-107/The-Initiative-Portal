@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-head">
   <h1><svg class="icon"><use href="#i-ticket"/></svg>การจองของฉัน</h1>
-  <p class="lead" style="margin:0">กดที่การจองเพื่อดูรายละเอียด จ่ายมัดจำ หรือยกเลิก</p>
+  <p class="lead" style="margin:0">กดที่การจองเพื่อดูรายละเอียด หรือยกเลิกถ้าไปไม่ได้</p>
 </div>
 {{if .Bookings}}
 <div class="grid">
@@ -16,6 +16,7 @@
       <span><svg class="icon"><use href="#i-clock"/></svg>{{clock .Start}} ถึง {{clock .End}} น.</span>
       <span><svg class="icon"><use href="#i-users"/></svg>{{.PartySize}} คน</span>
     </div>
+    {{with index $.Games .ID}}<div class="meta"><span><svg class="icon"><use href="#i-d20"/></svg>{{range $i, $g := .}}{{if $i}}, {{end}}{{$g.Title}}{{end}}</span></div>{{end}}
     <div class="calc">ราคารวม {{baht .TotalAmount}} จ่ายแล้ว {{baht .PaidAmount}} การจองเลขที่ {{.ID}}</div>
   </a>
   {{end}}
